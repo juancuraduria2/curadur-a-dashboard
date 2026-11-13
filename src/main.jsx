@@ -67,12 +67,15 @@ const ESTADOS_VUELTA_POSTERIOR = ['REV_ARQ_2', 'REV_ESTR_2', 'REV_ARQ_3', 'REV_E
 // ============================================
 // VUELTAS DE REVISIÓN
 // ============================================
-// Regla general: el tiempo de cada etapa NO se cuenta desde la asignación,
-// sino desde la fecha en que la etapa efectivamente comienza.
+// Regla general: cada profesional responde solo por SU propio tiempo.
+// El reloj arranca cuando el proyecto llega a sus manos, no desde la
+// fecha de legal y debida forma ni desde que terminó el otro profesional.
 //
-//  - Arquitectura arranca cuando el cliente aporta los pendientes (AW / AX).
-//    Excepción: la 2da revisión de arquitectura arranca en la asignación (AA).
-//  - Estructural arranca cuando arquitectura termina su revisión (AB / AC).
+//  - Arquitectura arranca en su fecha de asignación (Y, AA) o en el
+//    aporte de pendientes del cliente (AW, AX).
+//  - Ingeniería arranca cuando el proyecto ingresa a estructural (AH, AJ).
+//    La 3ra vuelta es la excepción: arranca cuando arquitectura termina
+//    su tercera revisión (AC), porque así es el flujo acordado.
 //
 // Cada estado define:
 //  - campoInicio: columna desde donde se cuentan los días hábiles (null = sin columna)
@@ -80,10 +83,10 @@ const ESTADOS_VUELTA_POSTERIOR = ['REV_ARQ_2', 'REV_ESTR_2', 'REV_ARQ_3', 'REV_E
 //  - campoEntrega: fecha de referencia que se muestra en pantalla (no se usa para calcular)
 //
 // Columnas del Excel:
-//  AA = asignación 2da rev. arquitectura   AJ = asignación 2da rev. estructural
-//  AB = 2da revisión de arquitectura       AK = 2da revisión estructural
-//  AC = 3ra revisión de arquitectura       AL = 3ra revisión estructural
-//  AV = respuesta del cliente al acta
+//  Y  = asignación revisión arquitectónica      AH = fecha de ingreso a ingeniería
+//  AA = asignación 2da rev. arquitectura        AJ = asignación 2da rev. estructural
+//  AB = 2da revisión de arquitectura            AK = 2da revisión estructural
+//  AC = 3ra revisión de arquitectura            AL = 3ra revisión estructural
 //  AW = aporte de pendientes para 3ra revisión
 //  AX = aporte de pendientes para 4ta revisión
 //
@@ -91,14 +94,14 @@ const ESTADOS_VUELTA_POSTERIOR = ['REV_ARQ_2', 'REV_ESTR_2', 'REV_ARQ_3', 'REV_E
 // por eso esa etapa siempre aparece como "Sin fecha de inicio".
 
 const VUELTAS = {
-  'REV_ARQ_1':  { vuelta: 1, area: 'arq',  campoInicio: 'fechaLegal',          dias: 9,  etiquetaInicio: 'Fecha LDF',                          campoEntrega: null },
-  'REV_ESTR_1': { vuelta: 1, area: 'estr', campoInicio: 'fechaLegal',          dias: 18, etiquetaInicio: 'Fecha LDF',                          campoEntrega: null },
+  'REV_ARQ_1':  { vuelta: 1, area: 'arq',  campoInicio: 'fechaAsignacionArq',  dias: 9,  etiquetaInicio: 'Asignación arquitectura (Y)',        campoEntrega: 'fechaLegal',         etiquetaEntrega: 'Fecha LDF' },
+  'REV_ESTR_1': { vuelta: 1, area: 'estr', campoInicio: 'fechaIngresoIng',     dias: 9,  etiquetaInicio: 'Ingreso a ingeniería (AH)',          campoEntrega: 'fechaPrimeraRevArq', etiquetaEntrega: '1ra revisión de arquitectura' },
 
   'REV_ARQ_2':  { vuelta: 2, area: 'arq',  campoInicio: 'fechaAsigArqActa',    dias: 9,  etiquetaInicio: 'Asignación 2da rev. arq. (AA)',      campoEntrega: 'fechaRespuestaActa', etiquetaEntrega: 'Respuesta al acta (AV)' },
-  'REV_ESTR_2': { vuelta: 2, area: 'estr', campoInicio: 'fechaSegundaRevArq',  dias: 9,  etiquetaInicio: '2da revisión de arquitectura (AB)',  campoEntrega: 'fechaAsigEstrActa',  etiquetaEntrega: 'Asignación estructural (AJ)' },
+  'REV_ESTR_2': { vuelta: 2, area: 'estr', campoInicio: 'fechaAsigEstrActa',   dias: 9,  etiquetaInicio: 'Asignación 2da rev. estr. (AJ)',     campoEntrega: 'fechaSegundaRevArq', etiquetaEntrega: '2da revisión de arquitectura (AB)' },
 
-  'REV_ARQ_3':  { vuelta: 3, area: 'arq',  campoInicio: 'fechaPersistentes3',  dias: 9,  etiquetaInicio: 'Aporte de pendientes (AW)',          campoEntrega: null },
-  'REV_ESTR_3': { vuelta: 3, area: 'estr', campoInicio: 'fechaTerceraRevArq',  dias: 9,  etiquetaInicio: '3ra revisión de arquitectura (AC)',  campoEntrega: 'fechaSegundaRevEstr', etiquetaEntrega: '2da revisión estructural (AK)' },
+  'REV_ARQ_3':  { vuelta: 3, area: 'arq',  campoInicio: 'fechaPersistentes3',  dias: 6,  etiquetaInicio: 'Aporte de pendientes (AW)',          campoEntrega: null },
+  'REV_ESTR_3': { vuelta: 3, area: 'estr', campoInicio: 'fechaTerceraRevArq',  dias: 6,  etiquetaInicio: '3ra revisión de arquitectura (AC)',  campoEntrega: 'fechaPersistentes3', etiquetaEntrega: 'Aporte de pendientes (AW)' },
 
   'REV_ARQ_4':  { vuelta: 4, area: 'arq',  campoInicio: 'fechaPersistentes4',  dias: 9,  etiquetaInicio: 'Aporte de pendientes (AX)',          campoEntrega: null },
   'REV_ESTR_4': { vuelta: 4, area: 'estr', campoInicio: null,                  dias: 9,  etiquetaInicio: 'Sin columna en el Excel',            campoEntrega: 'fechaTerceraRevEstr', etiquetaEntrega: '3ra revisión estructural (AL)', sinColumna: true }
@@ -1197,9 +1200,11 @@ function App() {
   // LÓGICA DE VENCIMIENTO POR VUELTA
   // ============================================
   // Usa la tabla VUELTAS (parte 1): cada revisión cuenta sus días hábiles
-  // desde la fecha en que la etapa efectivamente comienza, no desde la asignación.
-  // Si esa fecha está vacía (o la etapa no tiene columna en el Excel), devuelve
-  // null y el proyecto NO se marca como vencido: aparece "Sin fecha de inicio".
+  // desde que el proyecto llega a manos de ese profesional, no desde la
+  // fecha LDF ni desde que terminó el otro profesional.
+  // Si esa fecha está vacía (o la etapa no tiene columna en el Excel),
+  // devuelve null y el proyecto NO se marca como vencido: aparece
+  // "Sin fecha de inicio".
 
   const getFechaLimiteEtapa = (p) => {
     const info = VUELTAS[getEstadoFlujo(p)];
@@ -1364,22 +1369,38 @@ function App() {
     return stats;
   };
 
+  // Eficiencia: cada profesional cuenta desde que el proyecto llega a sus manos.
+  // Arquitecto: desde su asignación (Y). Ingeniero: desde el ingreso a estructural (AH).
   const calcularEficiencia = (nombreTecnico, soloEstrategicos = false) => {
+    const perfil = TECNICOS.find(t => t.nombre === nombreTecnico);
+    const esArq = perfil ? perfil.tipo === 'arquitecto' : true;
     const proyectosBase = soloEstrategicos ? proyectos.filter(p => p.estrategico) : proyectos;
     const misProyectos = proyectosBase.filter(p =>
-      p.nombreArquitecto === nombreTecnico || p.nombreIngeniero === nombreTecnico
+      esArq ? p.nombreArquitecto === nombreTecnico : p.nombreIngeniero === nombreTecnico
     );
 
+    const campoInicio = esArq ? 'fechaAsignacionArq' : 'fechaIngresoIng';
+    const campoRev = esArq ? 'fechaPrimeraRevArq' : 'fechaPrimeraRevIng';
+
+    let tiemposRevision = [];
     let tiemposExpedicion = [];
     let tiemposActa = [];
     let tiemposRespuesta = [];
 
     misProyectos.forEach(p => {
+      const fIni = excelDateToDate(p[campoInicio]);
+      const fRev = excelDateToDate(p[campoRev]);
       const fRad = excelDateToDate(p.fechaRadicacion);
       const fExp = excelDateToDate(p.fechaLicencia);
       const fActa = excelDateToDate(p.actaObservaciones);
       const fFin = excelDateToDate(p.fechaFinalizacion);
 
+      // Tiempo propio del profesional en su primera revisión
+      if (fIni && fRev) {
+        const dias = diasHabilesEntreFechas(fIni, fRev);
+        if (dias !== null) tiemposRevision.push(dias);
+      }
+      // Tiempo total del trámite (no es responsabilidad de una sola persona)
       if (fRad && fExp) {
         const dias = diasHabilesEntreFechas(fRad, fExp);
         if (dias !== null) tiemposExpedicion.push(dias);
@@ -1397,6 +1418,9 @@ function App() {
     const promedio = (arr) => arr.length > 0 ? Math.round(arr.reduce((a,b) => a+b, 0) / arr.length) : null;
 
     return {
+      esArq,
+      revision: promedio(tiemposRevision),
+      totalRevisiones: tiemposRevision.length,
       expedicion: promedio(tiemposExpedicion),
       acta: promedio(tiemposActa),
       respuesta: promedio(tiemposRespuesta),
@@ -1404,7 +1428,7 @@ function App() {
       totalActas: tiemposActa.length
     };
   };
-    // ==============================
+  // ==============================
   // MODO TV
   // ==============================
   if (modoTV) {
@@ -1802,7 +1826,7 @@ function App() {
 
                 {estaEnRevision && infoV && (
                   <div className="vuelta-info">
-                    <span className="vuelta-chip">{ORDINAL_VUELTA[infoV.vuelta]} vuelta</span>
+                    <span className="vuelta-chip">{ORDINAL_VUELTA[infoV.vuelta]} vuelta · {infoV.dias}d</span>
                     <span>
                       <strong>{infoV.etiquetaInicio}:</strong>{' '}
                       {infoV.sinColumna
@@ -1858,7 +1882,7 @@ function App() {
       </div>
     );
   }
-    // ==============================
+  // ==============================
   // DASHBOARD PRINCIPAL
   // ==============================
   const proyectosFiltrados = proyectos.filter(p => {
@@ -2071,7 +2095,7 @@ function App() {
             </div>
           </>
         )}
-                {!loading && !error && vistaEfectiva === 'terminos' && (() => {
+        {!loading && !error && vistaEfectiva === 'terminos' && (() => {
           // Proyectos en revisión, ordenados: vencidos primero, luego por fecha límite, y sin fecha al final
           const enRevision = proyectos
             .filter(p => ESTADOS_REVISION.includes(getEstadoFlujo(p)))
@@ -2091,16 +2115,17 @@ function App() {
               <div className="info-panel" style={{marginBottom:'20px'}}>
                 ⏰ <strong>Cálculo de vencimiento</strong><br/>
                 <span style={{fontSize:'13px'}}>
-                  Cada etapa cuenta <strong>9 días hábiles</strong> desde la fecha en que efectivamente comienza, no desde la asignación.<br/><br/>
+                  El plazo de cada profesional empieza cuando el proyecto llega a sus manos, no desde la fecha de
+                  legal y debida forma ni desde que terminó el otro profesional.<br/><br/>
                   <strong>Arquitectura</strong><br/>
-                  · 1ra vuelta: desde la fecha LDF<br/>
-                  · 2da vuelta: desde la asignación de la segunda revisión (AA)<br/>
-                  · 3ra vuelta: desde el aporte de pendientes del cliente (AW)<br/>
-                  · 4ta vuelta: desde el aporte de pendientes del cliente (AX)<br/><br/>
+                  · 1ra vuelta: 9 días desde la asignación de arquitectura (Y)<br/>
+                  · 2da vuelta: 9 días desde la asignación de la segunda revisión (AA)<br/>
+                  · 3ra vuelta: <strong>6 días</strong> desde el aporte de pendientes del cliente (AW)<br/>
+                  · 4ta vuelta: 9 días desde el aporte de pendientes del cliente (AX)<br/><br/>
                   <strong>Estructural</strong><br/>
-                  · 1ra vuelta: 18 días hábiles desde la fecha LDF<br/>
-                  · 2da vuelta: desde la segunda revisión de arquitectura (AB)<br/>
-                  · 3ra vuelta: desde la tercera revisión de arquitectura (AC)<br/>
+                  · 1ra vuelta: 9 días desde el ingreso a ingeniería (AH)<br/>
+                  · 2da vuelta: 9 días desde la asignación de la segunda revisión estructural (AJ)<br/>
+                  · 3ra vuelta: <strong>6 días</strong> desde la tercera revisión de arquitectura (AC)<br/>
                   · 4ta vuelta: no existe columna en el Excel, por lo que no se calcula vencimiento<br/><br/>
                   Si la fecha de inicio no está registrada, el proyecto aparece como <strong>"Sin fecha de inicio"</strong> y no se cuenta como vencido.
                 </span>
@@ -2117,6 +2142,7 @@ function App() {
                       <th>Radicado</th>
                       <th>Estado</th>
                       <th>Vuelta</th>
+                      <th>Plazo</th>
                       <th>Cuenta desde</th>
                       <th>Inicio revisión</th>
                       <th>Fecha límite</th>
@@ -2126,7 +2152,7 @@ function App() {
                   </thead>
                   <tbody>
                     {enRevision.length === 0 && (
-                      <tr><td colSpan="8" style={{textAlign:'center', padding:'40px', color:'#999'}}>No hay proyectos en revisión</td></tr>
+                      <tr><td colSpan="9" style={{textAlign:'center', padding:'40px', color:'#999'}}>No hay proyectos en revisión</td></tr>
                     )}
                     {enRevision.map(({ p, infoV }) => {
                       const estado = getEstadoFlujo(p);
@@ -2150,6 +2176,7 @@ function App() {
                           </td>
                           <td><span className="estado-badge" style={{background: info?.bg, color: info?.color}}>{info?.icon} {info?.label}</span></td>
                           <td>{infoV ? `${ORDINAL_VUELTA[infoV.vuelta]}` : '-'}</td>
+                          <td>{infoV ? `${infoV.dias} días` : '-'}</td>
                           <td style={{fontSize:'12px', color:'#666'}}>{infoV ? infoV.etiquetaInicio : '-'}</td>
                           <td>{infoV && infoV.fechaInicio ? infoV.fechaInicio : <span style={{color:'#c62828'}}>—</span>}</td>
                           <td>{infoV && infoV.fechaLimite ? formatoFechaCorta(infoV.fechaLimite) : '—'}</td>
@@ -2376,7 +2403,7 @@ function App() {
             </>
           );
         })()}
-                {!loading && !error && vistaEfectiva === 'estadisticasEstrategicas' && puedeVer(usuarioActual.rol, 'estadisticasEstrategicas') && (() => {
+        {!loading && !error && vistaEfectiva === 'estadisticasEstrategicas' && puedeVer(usuarioActual.rol, 'estadisticasEstrategicas') && (() => {
           const proyEstrat = proyectos.filter(p => p.estrategico);
           const totalEstrat = proyEstrat.length;
           const expedEstrat = proyEstrat.filter(p => getEstadoFlujo(p) === 'EXPEDIDO').length;
@@ -2429,36 +2456,57 @@ function App() {
                   );
                 })}
               </div>
-              <h3 style={{marginBottom:'15px', color:'#333', marginTop:'30px'}}>⏱ Eficiencia por Técnico (Estratégicos vs General)</h3>
+              <h3 style={{marginBottom:'15px', color:'#333', marginTop:'30px'}}>⏱ Tiempo propio de revisión por profesional</h3>
+              <div className="info-panel" style={{marginBottom:'15px', background:'#e3f2fd', border:'1px solid #90caf9', color:'#1565c0'}}>
+                ℹ️ <span style={{fontSize:'13px'}}>
+                  El tiempo de revisión mide solo el trabajo de cada profesional: en arquitectura desde su asignación,
+                  en ingeniería desde el ingreso a estructural. El tiempo total del trámite depende de todo el flujo,
+                  incluida la respuesta del cliente, y no es responsabilidad de una sola persona.
+                </span>
+              </div>
               <div className="table">
                 <table>
                   <thead>
                     <tr>
-                      <th>Técnico</th>
-                      <th>Tiempo prom. Radicación → Expedición</th>
+                      <th>Profesional</th>
+                      <th>Tiempo propio de 1ra revisión</th>
+                      <th>Tiempo total del trámite (Radicación → Expedición)</th>
                       <th>Tiempo prom. hasta 1ra Acta</th>
-                      <th>Tiempo prom. respuesta a Acta</th>
                     </tr>
                   </thead>
                   <tbody>
                     {TECNICOS.map(t => {
                       const efE = calcularEficiencia(t.nombre, true);
                       const efG = calcularEficiencia(t.nombre, false);
-                      const compExp = efE.expedicion !== null && efG.expedicion !== null
-                        ? (efE.expedicion - efG.expedicion) : null;
+                      const compRev = efE.revision !== null && efG.revision !== null
+                        ? (efE.revision - efG.revision) : null;
                       return (
                         <tr key={t.nombre}>
-                          <td><strong>{t.nombre}</strong></td>
+                          <td>
+                            <strong>{t.nombre}</strong>
+                            <div style={{fontSize:'11px', color:'#999'}}>{t.rol}</div>
+                          </td>
+                          <td>
+                            {efE.revision !== null ? (
+                              <>
+                                <strong style={{color: efE.esArq ? '#1976d2' : '#7b1fa2'}}>{efE.revision}d</strong> hábiles
+                                <span style={{color:'#999', fontSize:'11px', marginLeft:'6px'}}>({efE.totalRevisiones} rev.)</span>
+                                <div style={{fontSize:'11px', color:'#999', marginTop:'2px'}}>
+                                  {efE.esArq ? 'desde asignación' : 'desde ingreso a estructural'}
+                                </div>
+                                {compRev !== null && compRev !== 0 && (
+                                  <div style={{fontSize:'11px', marginTop:'4px', color: compRev < 0 ? '#388e3c' : '#c62828'}}>
+                                    {compRev < 0 ? '↓' : '↑'} {Math.abs(compRev)}d vs general ({efG.revision}d)
+                                  </div>
+                                )}
+                              </>
+                            ) : <span style={{color:'#999'}}>Sin datos</span>}
+                          </td>
                           <td>
                             {efE.expedicion !== null ? (
                               <>
                                 <strong>{efE.expedicion}d</strong> hábiles
                                 <span style={{color:'#999', fontSize:'11px', marginLeft:'6px'}}>({efE.totalExpediciones} exped.)</span>
-                                {compExp !== null && compExp !== 0 && (
-                                  <div style={{fontSize:'11px', marginTop:'4px', color: compExp < 0 ? '#388e3c' : '#c62828'}}>
-                                    {compExp < 0 ? '↓' : '↑'} {Math.abs(compExp)}d vs general ({efG.expedicion}d)
-                                  </div>
-                                )}
                               </>
                             ) : <span style={{color:'#999'}}>Sin datos</span>}
                           </td>
@@ -2468,11 +2516,6 @@ function App() {
                                 <strong>{efE.acta}d</strong> hábiles
                                 <span style={{color:'#999', fontSize:'11px', marginLeft:'6px'}}>({efE.totalActas} actas)</span>
                               </>
-                            ) : <span style={{color:'#999'}}>Sin datos</span>}
-                          </td>
-                          <td>
-                            {efE.respuesta !== null ? (
-                              <><strong>{efE.respuesta}d</strong> hábiles</>
                             ) : <span style={{color:'#999'}}>Sin datos</span>}
                           </td>
                         </tr>

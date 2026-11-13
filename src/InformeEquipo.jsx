@@ -17,8 +17,15 @@ import { Users, FileText, CheckCircle, Clock, AlertTriangle, TrendingUp, Printer
 // Parte 5: InformeIndividual + FichaProfesional
 // Parte 6: componente principal InformeEquipo (export default)
 //
-// Importante: los expedidos se cuentan por la FECHA DE EXPEDICIÓN
-// (fechaLicencia), no por la fecha de radicación.
+// IMPORTANTE SOBRE LOS TIEMPOS
+// Cada profesional responde solo por su propio tiempo:
+//   · Arquitecto: desde que se le asigna el proyecto hasta que revisa.
+//   · Ingeniero: desde que ingresa a ingeniería hasta que revisa.
+// Antes se medía desde la fecha LDF, lo que hacía que al ingeniero se le
+// sumara todo el tiempo que el proyecto estuvo en arquitectura.
+//
+// Los expedidos se cuentan por la FECHA DE EXPEDICIÓN (fechaLicencia),
+// no por la fecha de radicación.
 
 // ============================================
 // ACCESO
@@ -38,10 +45,6 @@ const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'S
 
 const MESES_COMPARATIVO = 6;
 
-const ANIO_ACTUAL = new Date().getFullYear();
-const ANIOS = [];
-for (let a = 2024; a <= ANIO_ACTUAL + 1; a++) ANIOS.push(a);
-
 const COLORES = {
   rojo: '#c62828',
   verde: '#388e3c',
@@ -51,6 +54,10 @@ const COLORES = {
   gris: '#546e7a',
   oscuro: '#1a1a1a'
 };
+
+// Campo desde el que arranca el reloj de cada profesional en su primera revisión
+const CAMPO_INICIO_ARQ = 'fechaAsignacionArq';
+const CAMPO_INICIO_ESTR = 'fechaIngresoIng';
 
 // ============================================
 // MESES (clave 'AAAA-MM')
@@ -252,16 +259,22 @@ const statsProfesional = (proyectos, tecnico, clave, getEstadoFlujo, getFechaLim
   // Actas notificadas en el mes de sus proyectos
   const actas = mios.filter(p => esDelMes(p.actaObservaciones, clave));
 
-  // Tiempo promedio de primera revisión (desde LDF hasta la revisión)
+  // ---- TIEMPO PROPIO DE LA PRIMERA REVISIÓN ----
+  // El arquitecto cuenta desde que se le asigna el proyecto.
+  // El ingeniero cuenta desde que ingresa a ingeniería.
+  // Así cada uno responde solo por su propio tiempo.
+  const campoInicio = esArq ? CAMPO_INICIO_ARQ : CAMPO_INICIO_ESTR;
+  const campoRev = esArq ? 'fechaPrimeraRevArq' : 'fechaPrimeraRevIng';
+
   const tiempos = [];
+  let sinFechaInicioHistorico = 0;
   mios.forEach(p => {
-    const campoRev = esArq ? 'fechaPrimeraRevArq' : 'fechaPrimeraRevIng';
-    const fIni = excelDateToDate(p.fechaLegal);
     const fRev = excelDateToDate(p[campoRev]);
-    if (fIni && fRev) {
-      const d = diasHabilesEntreFechas(fIni, fRev);
-      if (d !== null) tiempos.push(d);
-    }
+    if (!fRev) return;
+    const fIni = excelDateToDate(p[campoInicio]);
+    if (!fIni) { sinFechaInicioHistorico++; return; }
+    const d = diasHabilesEntreFechas(fIni, fRev);
+    if (d !== null) tiempos.push(d);
   });
   const promedio = tiempos.length > 0 ? Math.round(tiempos.reduce((a, b) => a + b, 0) / tiempos.length) : null;
 
@@ -278,13 +291,18 @@ const statsProfesional = (proyectos, tecnico, clave, getEstadoFlujo, getFechaLim
     expedidos,
     actas,
     promedioPrimeraRevision: promedio,
-    muestraTiempos: tiempos.length
+    muestraTiempos: tiempos.length,
+    sinFechaInicioHistorico
   };
 };
 
-// Promedio del equipo, para comparar en la ficha individual
-const promedioEquipo = (statsTodos) => {
-  const valores = statsTodos.map(s => s.promedioPrimeraRevision).filter(v => v !== null);
+// Promedio por grupo (arquitectos e ingenieros se comparan por separado,
+// porque sus etapas y plazos son distintos)
+const promedioGrupo = (statsTodos, esArq) => {
+  const valores = statsTodos
+    .filter(s => s.esArq === esArq)
+    .map(s => s.promedioPrimeraRevision)
+    .filter(v => v !== null);
   if (valores.length === 0) return null;
   return Math.round(valores.reduce((a, b) => a + b, 0) / valores.length);
 };
@@ -377,7 +395,7 @@ const STYLES_EQUIPO = `
 .eq-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .eq-card { background: white; padding: 22px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
 .eq-card-titulo { font-size: 16px; font-weight: 600; color: #333; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
-.eq-card-sub { font-size: 13px; color: #888; margin-bottom: 16px; }
+.eq-card-sub { font-size: 13px; color: #888; margin-bottom: 16px; line-height: 1.5; }
 
 .eq-tabla { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .eq-tabla table { width: 100%; border-collapse: collapse; min-width: 640px; }
@@ -621,11 +639,15 @@ const KpiInforme = ({ etiqueta, valor, color = '', actual, anterior }) => {
     </div>
   );
 };
+
+// Nota que explica cómo se mide el tiempo de cada profesional.
+// Se usa en la pantalla y en los informes, para que nadie malinterprete la cifra.
+const NOTA_TIEMPOS = 'El tiempo promedio mide únicamente el trabajo de cada profesional: en arquitectura, desde que se le asigna el proyecto hasta que realiza la revisión; en ingeniería, desde que el proyecto ingresa a estructural hasta que realiza la revisión. Por eso los tiempos de arquitectos e ingenieros no son acumulativos y cada uno se compara con el promedio de su propia área.';
 // ============================================
 // INFORME GENERAL DEL EQUIPO (imprimible)
 // ============================================
 
-const InformeGeneral = ({ clave, ind, indAnt, serie, statsTodos, promEquipo }) => {
+const InformeGeneral = ({ clave, ind, indAnt, serie, statsTodos, promArq, promIng }) => {
   const resumen = resumenEquipo(clave, ind, indAnt, statsTodos);
   const claveAnt = mesAnterior(clave);
 
@@ -646,7 +668,7 @@ const InformeGeneral = ({ clave, ind, indAnt, serie, statsTodos, promEquipo }) =
   const arquitectos = ordenados.filter(s => s.esArq);
   const ingenieros = ordenados.filter(s => !s.esArq);
 
-  const tablaProfesionales = (lista, titulo) => (
+  const tablaProfesionales = (lista, titulo, promedioArea, etiquetaTiempo) => (
     <>
       <div className="ieq-h3">{titulo}</div>
       <table className="ieq-tabla ieq-sin-corte">
@@ -659,7 +681,7 @@ const InformeGeneral = ({ clave, ind, indAnt, serie, statsTodos, promEquipo }) =
             <th className="num">Sin fecha</th>
             <th className="num">Expedidos</th>
             <th className="num">Actas</th>
-            <th className="num">Prom. 1ra rev.</th>
+            <th className="num">{etiquetaTiempo}</th>
           </tr>
         </thead>
         <tbody>
@@ -683,7 +705,7 @@ const InformeGeneral = ({ clave, ind, indAnt, serie, statsTodos, promEquipo }) =
             <td className="num">{formatoNumero(lista.reduce((t, s) => t + s.sinFecha.length, 0))}</td>
             <td className="num">{formatoNumero(lista.reduce((t, s) => t + s.expedidos.length, 0))}</td>
             <td className="num">{formatoNumero(lista.reduce((t, s) => t + s.actas.length, 0))}</td>
-            <td className="num">—</td>
+            <td className="num">{promedioArea === null ? '—' : `${promedioArea} d`}</td>
           </tr>
         </tbody>
       </table>
@@ -797,12 +819,11 @@ const InformeGeneral = ({ clave, ind, indAnt, serie, statsTodos, promEquipo }) =
       {/* ---------- 5. PRODUCTIVIDAD ---------- */}
       <div className="ieq-seccion">
         <div className="ieq-h2">5. Productividad por profesional</div>
-        {tablaProfesionales(arquitectos, '5.1 Arquitectos')}
-        {tablaProfesionales(ingenieros, '5.2 Ingenieros')}
+        {tablaProfesionales(arquitectos, '5.1 Arquitectos', promArq, 'Prom. desde asignación')}
+        {tablaProfesionales(ingenieros, '5.2 Ingenieros', promIng, 'Prom. desde ingreso a estr.')}
         <div className="ieq-nota">
           "Revisiones del mes" cuenta las revisiones efectivamente realizadas en {nombreMes(clave)}.
-          "Activos", "Vencidos" y "Sin fecha" reflejan la situación actual, no la del mes.
-          {promEquipo !== null && ` El promedio del equipo para la primera revisión es de ${promEquipo} días hábiles.`}
+          "Activos", "Vencidos" y "Sin fecha" reflejan la situación actual, no la del mes. {NOTA_TIEMPOS}
         </div>
       </div>
 
@@ -817,10 +838,14 @@ const InformeGeneral = ({ clave, ind, indAnt, serie, statsTodos, promEquipo }) =
 // INFORME INDIVIDUAL (imprimible)
 // ============================================
 
-const InformeIndividual = ({ clave, stats, promEquipo, serieIndividual }) => {
-  const comparado = (stats.promedioPrimeraRevision !== null && promEquipo !== null)
-    ? stats.promedioPrimeraRevision - promEquipo
+const InformeIndividual = ({ clave, stats, promedioArea, serieIndividual }) => {
+  const comparado = (stats.promedioPrimeraRevision !== null && promedioArea !== null)
+    ? stats.promedioPrimeraRevision - promedioArea
     : null;
+  const areaTexto = stats.esArq ? 'los arquitectos' : 'los ingenieros';
+  const inicioTexto = stats.esArq
+    ? 'desde la asignación del proyecto'
+    : 'desde el ingreso a revisión estructural';
 
   const porVuelta = {};
   stats.revisiones.forEach(r => {
@@ -859,16 +884,18 @@ const InformeIndividual = ({ clave, stats, promEquipo, serieIndividual }) => {
         </p>
         {stats.promedioPrimeraRevision !== null && (
           <p className="ieq-parrafo">
-            Su tiempo promedio para la primera revisión es de <strong>{stats.promedioPrimeraRevision} días hábiles</strong>
+            Su tiempo promedio para la primera revisión, contado {inicioTexto}, es de{' '}
+            <strong>{stats.promedioPrimeraRevision} días hábiles</strong>
             {comparado !== null && comparado !== 0 && (
               <span className={comparado < 0 ? 'ieq-bien' : 'ieq-mal'}>
-                {' '}({Math.abs(comparado)} {Math.abs(comparado) === 1 ? 'día' : 'días'} {comparado < 0 ? 'por debajo' : 'por encima'} del promedio del equipo, que es de {promEquipo})
+                {' '}({Math.abs(comparado)} {Math.abs(comparado) === 1 ? 'día' : 'días'} {comparado < 0 ? 'por debajo' : 'por encima'} del promedio de {areaTexto}, que es de {promedioArea})
               </span>
             )}
-            {comparado === 0 && ', igual al promedio del equipo'}.
+            {comparado === 0 && `, igual al promedio de ${areaTexto}`}.
             <span className="ieq-nota"> Calculado sobre {stats.muestraTiempos} proyectos.</span>
           </p>
         )}
+        <div className="ieq-nota">{NOTA_TIEMPOS}</div>
       </div>
 
       {/* ---------- 2. INDICADORES ---------- */}
@@ -883,7 +910,14 @@ const InformeIndividual = ({ clave, stats, promEquipo, serieIndividual }) => {
             <tr><td>Proyectos vencidos (hoy)</td><td className={`num ${stats.vencidos.length > 0 ? 'ieq-mal' : ''}`}>{formatoNumero(stats.vencidos.length)}</td></tr>
             <tr><td>Proyectos sin fecha de inicio (hoy)</td><td className="num">{formatoNumero(stats.sinFecha.length)}</td></tr>
             <tr><td>Total de proyectos asignados</td><td className="num">{formatoNumero(stats.totalAsignados)}</td></tr>
-            <tr className="total"><td>Tiempo promedio 1ra revisión</td><td className="num">{stats.promedioPrimeraRevision === null ? '—' : `${stats.promedioPrimeraRevision} días hábiles`}</td></tr>
+            <tr className="total">
+              <td>Tiempo promedio 1ra revisión ({inicioTexto})</td>
+              <td className="num">{stats.promedioPrimeraRevision === null ? '—' : `${stats.promedioPrimeraRevision} días hábiles`}</td>
+            </tr>
+            <tr>
+              <td>Promedio de {areaTexto}</td>
+              <td className="num">{promedioArea === null ? '—' : `${promedioArea} días hábiles`}</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -968,10 +1002,12 @@ const InformeIndividual = ({ clave, stats, promEquipo, serieIndividual }) => {
 // FICHA DEL PROFESIONAL (en pantalla)
 // ============================================
 
-const FichaProfesional = ({ clave, stats, promEquipo, serieIndividual, onVolver, onImprimir }) => {
-  const comparado = (stats.promedioPrimeraRevision !== null && promEquipo !== null)
-    ? stats.promedioPrimeraRevision - promEquipo
+const FichaProfesional = ({ clave, stats, promedioArea, serieIndividual, onVolver, onImprimir }) => {
+  const comparado = (stats.promedioPrimeraRevision !== null && promedioArea !== null)
+    ? stats.promedioPrimeraRevision - promedioArea
     : null;
+  const areaTexto = stats.esArq ? 'arquitectos' : 'ingenieros';
+  const inicioCorto = stats.esArq ? 'desde asignación' : 'desde ingreso a estr.';
 
   return (
     <div className="eq-wrap">
@@ -999,17 +1035,22 @@ const FichaProfesional = ({ clave, stats, promEquipo, serieIndividual, onVolver,
         <TarjetaEq etiqueta="Activos hoy" icono={<FileText size={14} />} valor={formatoNumero(stats.activos.length)} color="azul" />
         <TarjetaEq etiqueta="Vencidos hoy" icono={<AlertTriangle size={14} />} valor={formatoNumero(stats.vencidos.length)} color={stats.vencidos.length > 0 ? 'rojo' : 'gris'} />
         <TarjetaEq
-          etiqueta="Prom. 1ra revisión"
+          etiqueta={`Prom. 1ra rev. (${inicioCorto})`}
           icono={<Clock size={14} />}
           valor={stats.promedioPrimeraRevision === null ? '—' : `${stats.promedioPrimeraRevision} d`}
           color="naranja"
           sub={comparado !== null && comparado !== 0 ? (
             <span className={`eq-var ${comparado < 0 ? 'bien' : 'mal'}`}>
               {comparado < 0 ? <ArrowDownRight size={12} /> : <ArrowUpRight size={12} />}
-              {Math.abs(comparado)} d vs. equipo
+              {Math.abs(comparado)} d vs. {areaTexto}
             </span>
-          ) : (promEquipo !== null ? <span className="eq-var igual">Igual al equipo</span> : null)}
+          ) : (promedioArea !== null ? <span className="eq-var igual">Igual al promedio de {areaTexto}</span> : null)}
         />
+      </div>
+
+      <div className="eq-aviso info">
+        <Clock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+        <span>{NOTA_TIEMPOS}</span>
       </div>
 
       {stats.sinFecha.length > 0 && (
@@ -1018,6 +1059,16 @@ const FichaProfesional = ({ clave, stats, promEquipo, serieIndividual, onVolver,
           <span>
             <strong>{stats.sinFecha.length} {stats.sinFecha.length === 1 ? 'proyecto activo no tiene' : 'proyectos activos no tienen'} fecha de inicio en el Excel.</strong>{' '}
             Sin esa fecha no se puede calcular el vencimiento, y la productividad puede aparecer más baja de lo real.
+          </span>
+        </div>
+      )}
+
+      {stats.sinFechaInicioHistorico > 0 && (
+        <div className="eq-aviso alerta">
+          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>
+            <strong>{stats.sinFechaInicioHistorico} {stats.sinFechaInicioHistorico === 1 ? 'proyecto revisado no tiene' : 'proyectos revisados no tienen'} fecha de {stats.esArq ? 'asignación' : 'ingreso a estructural'}.</strong>{' '}
+            Esos proyectos quedan fuera del cálculo del tiempo promedio.
           </span>
         </div>
       )}
@@ -1136,6 +1187,8 @@ export default function InformeEquipo({
   const [toast, setToast] = useState(null);
 
   const { anio: anioSel, mes: mesSel } = partesMes(clave);
+  const anios = [];
+  for (let a = 2024; a <= new Date().getFullYear() + 1; a++) anios.push(a);
 
   // ---------- CÁLCULOS ----------
   const ind = useMemo(
@@ -1160,12 +1213,19 @@ export default function InformeEquipo({
     [proyectos, tecnicos, clave, getEstadoFlujo, getFechaLimiteEtapa, estadosRevision, diasHabilesEntreFechas, excelDateToDate]
   );
 
-  const promEquipo = useMemo(() => promedioEquipo(statsTodos), [statsTodos]);
+  // Promedios separados por área: los tiempos de arquitectura e ingeniería
+  // miden etapas distintas y no son comparables entre sí.
+  const promArq = useMemo(() => promedioGrupo(statsTodos, true), [statsTodos]);
+  const promIng = useMemo(() => promedioGrupo(statsTodos, false), [statsTodos]);
 
   const statsSeleccionado = useMemo(
     () => (seleccionado ? statsTodos.find(s => s.nombre === seleccionado) : null),
     [seleccionado, statsTodos]
   );
+
+  const promedioAreaSeleccionado = statsSeleccionado
+    ? (statsSeleccionado.esArq ? promArq : promIng)
+    : null;
 
   // Serie individual de revisiones por mes
   const serieIndividual = useMemo(() => {
@@ -1201,10 +1261,13 @@ export default function InformeEquipo({
   const arquitectos = statsTodos.filter(s => s.esArq).sort((a, b) => b.totalRevisiones - a.totalRevisiones);
   const ingenieros = statsTodos.filter(s => !s.esArq).sort((a, b) => b.totalRevisiones - a.totalRevisiones);
 
-  const tablaEquipo = (lista, titulo, icono) => (
+  const tablaEquipo = (lista, titulo, icono, promedioArea, etiquetaTiempo) => (
     <div className="eq-card">
       <div className="eq-card-titulo">{icono} {titulo}</div>
-      <div className="eq-card-sub">Haz clic en una persona para ver su ficha individual</div>
+      <div className="eq-card-sub">
+        Haz clic en una persona para ver su ficha individual.
+        {promedioArea !== null && ` Promedio del área: ${promedioArea} días hábiles.`}
+      </div>
       <div className="eq-tabla">
         <table>
           <thead>
@@ -1216,30 +1279,46 @@ export default function InformeEquipo({
               <th className="num">Sin fecha</th>
               <th className="num">Expedidos</th>
               <th className="num">Actas</th>
-              <th className="num">Prom. 1ra rev.</th>
+              <th className="num">{etiquetaTiempo}</th>
             </tr>
           </thead>
           <tbody>
-            {lista.map(s => (
-              <tr key={s.nombre} className="clicable" onClick={() => setSeleccionado(s.nombre)}>
-                <td><Persona stats={s} /></td>
-                <td className="num"><strong>{formatoNumero(s.totalRevisiones)}</strong></td>
-                <td className="num">{formatoNumero(s.activos.length)}</td>
-                <td className="num">
-                  {s.vencidos.length > 0
-                    ? <span className="eq-chip rojo">{formatoNumero(s.vencidos.length)}</span>
-                    : <span style={{ color: '#bbb' }}>0</span>}
-                </td>
-                <td className="num">
-                  {s.sinFecha.length > 0
-                    ? <span className="eq-chip gris">{formatoNumero(s.sinFecha.length)}</span>
-                    : <span style={{ color: '#bbb' }}>0</span>}
-                </td>
-                <td className="num">{formatoNumero(s.expedidos.length)}</td>
-                <td className="num">{formatoNumero(s.actas.length)}</td>
-                <td className="num">{s.promedioPrimeraRevision === null ? '—' : `${s.promedioPrimeraRevision} d`}</td>
-              </tr>
-            ))}
+            {lista.map(s => {
+              const dif = (s.promedioPrimeraRevision !== null && promedioArea !== null)
+                ? s.promedioPrimeraRevision - promedioArea
+                : null;
+              return (
+                <tr key={s.nombre} className="clicable" onClick={() => setSeleccionado(s.nombre)}>
+                  <td><Persona stats={s} /></td>
+                  <td className="num"><strong>{formatoNumero(s.totalRevisiones)}</strong></td>
+                  <td className="num">{formatoNumero(s.activos.length)}</td>
+                  <td className="num">
+                    {s.vencidos.length > 0
+                      ? <span className="eq-chip rojo">{formatoNumero(s.vencidos.length)}</span>
+                      : <span style={{ color: '#bbb' }}>0</span>}
+                  </td>
+                  <td className="num">
+                    {s.sinFecha.length > 0
+                      ? <span className="eq-chip gris">{formatoNumero(s.sinFecha.length)}</span>
+                      : <span style={{ color: '#bbb' }}>0</span>}
+                  </td>
+                  <td className="num">{formatoNumero(s.expedidos.length)}</td>
+                  <td className="num">{formatoNumero(s.actas.length)}</td>
+                  <td className="num">
+                    {s.promedioPrimeraRevision === null ? '—' : (
+                      <>
+                        <strong>{s.promedioPrimeraRevision} d</strong>
+                        {dif !== null && dif !== 0 && (
+                          <span style={{ fontSize: 11, marginLeft: 6, color: dif < 0 ? COLORES.verde : COLORES.rojo }}>
+                            {dif < 0 ? '↓' : '↑'}{Math.abs(dif)}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
             <tr className="total">
               <td>Total</td>
               <td className="num">{formatoNumero(lista.reduce((t, s) => t + s.totalRevisiones, 0))}</td>
@@ -1248,7 +1327,7 @@ export default function InformeEquipo({
               <td className="num">{formatoNumero(lista.reduce((t, s) => t + s.sinFecha.length, 0))}</td>
               <td className="num">{formatoNumero(lista.reduce((t, s) => t + s.expedidos.length, 0))}</td>
               <td className="num">{formatoNumero(lista.reduce((t, s) => t + s.actas.length, 0))}</td>
-              <td className="num">—</td>
+              <td className="num">{promedioArea === null ? '—' : `${promedioArea} d`}</td>
             </tr>
           </tbody>
         </table>
@@ -1275,7 +1354,7 @@ export default function InformeEquipo({
             {MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
           </select>
           <select className="eq-select" value={anioSel} onChange={(e) => { setClave(claveMes(Number(e.target.value), mesSel)); setSeleccionado(null); }}>
-            {ANIOS.map(a => <option key={a} value={a}>{a}</option>)}
+            {anios.map(a => <option key={a} value={a}>{a}</option>)}
           </select>
         </div>
 
@@ -1291,7 +1370,7 @@ export default function InformeEquipo({
         <FichaProfesional
           clave={clave}
           stats={statsSeleccionado}
-          promEquipo={promEquipo}
+          promedioArea={promedioAreaSeleccionado}
           serieIndividual={serieIndividual}
           onVolver={() => setSeleccionado(null)}
           onImprimir={abrirIndividual}
@@ -1313,11 +1392,8 @@ export default function InformeEquipo({
           </div>
 
           <div className="eq-aviso info">
-            <CheckCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>
-              Las licencias expedidas se cuentan por su <strong>fecha de expedición</strong>, no por la fecha de radicación del proyecto.
-              Los datos salen del Excel de seguimiento, así que dependen de que las fechas de revisión estén al día.
-            </span>
+            <Clock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>{NOTA_TIEMPOS}</span>
           </div>
 
           {/* ---------- GRÁFICOS ---------- */}
@@ -1392,8 +1468,8 @@ export default function InformeEquipo({
           </div>
 
           {/* ---------- EQUIPO ---------- */}
-          {tablaEquipo(arquitectos, 'Arquitectos', <Users size={16} color={COLORES.rojo} />)}
-          {tablaEquipo(ingenieros, 'Ingenieros', <Award size={16} color={COLORES.morado} />)}
+          {tablaEquipo(arquitectos, 'Arquitectos', <Users size={16} color={COLORES.rojo} />, promArq, 'Prom. desde asignación')}
+          {tablaEquipo(ingenieros, 'Ingenieros', <Award size={16} color={COLORES.morado} />, promIng, 'Prom. desde ingreso a estr.')}
         </>
       )}
 
@@ -1413,7 +1489,7 @@ export default function InformeEquipo({
           </div>
           <div className="eq-overlay-hoja" onClick={(e) => e.stopPropagation()}>
             <style>{STYLES_INFORME_EQ}</style>
-            <InformeGeneral clave={clave} ind={ind} indAnt={indAnt} serie={serie} statsTodos={statsTodos} promEquipo={promEquipo} />
+            <InformeGeneral clave={clave} ind={ind} indAnt={indAnt} serie={serie} statsTodos={statsTodos} promArq={promArq} promIng={promIng} />
           </div>
         </div>
       )}
@@ -1434,7 +1510,7 @@ export default function InformeEquipo({
           </div>
           <div className="eq-overlay-hoja" onClick={(e) => e.stopPropagation()}>
             <style>{STYLES_INFORME_EQ}</style>
-            <InformeIndividual clave={clave} stats={statsSeleccionado} promEquipo={promEquipo} serieIndividual={serieIndividual} />
+            <InformeIndividual clave={clave} stats={statsSeleccionado} promedioArea={promedioAreaSeleccionado} serieIndividual={serieIndividual} />
           </div>
         </div>
       )}

@@ -9,7 +9,7 @@ import {
   CLAVE_DESIST, ESTADOS_DESIST, claveDesist, leerDesistimientos
 } from './_lib/tramite.js';
 import { fechaExcel } from './_lib/fechas.js';
-import { buzonConfigurado, correoValido, enviarCorreo, textoACorreo } from './_lib/correo.js';
+import { CAMPOS_PLANTILLA, CLAVE_PLANTILLAS, PLANTILLAS_POR_DEFECTO, REMITENTES, correoValido, enviarCorreo, remitenteDe, textoACorreo } from './_lib/correo.js';
 
 // ============================================
 // MÓDULO ADMINISTRATIVO — API
@@ -122,7 +122,10 @@ export default async (req, res) => {
         correosEnviados,
         columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
         columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
-        correoConfigurado: Boolean(process.env.MAIL_SENDER),
+        remitentes: REMITENTES,
+        plantillasCorreo: { ...PLANTILLAS_POR_DEFECTO, ...((await leerJSON(CLAVE_PLANTILLAS, {})) || {}) },
+        plantillasPorDefecto: PLANTILLAS_POR_DEFECTO,
+        camposPlantilla: CAMPOS_PLANTILLA,
         timestamp: new Date().toISOString()
       });
     }
@@ -184,18 +187,38 @@ export default async (req, res) => {
         if (!radicado || !correoValido(para) || !asunto || texto.trim().length < 20) {
           return res.status(400).json({ success: false, error: 'Revise el destinatario, el asunto y el texto del correo' });
         }
-        if (!buzonConfigurado()) {
-          return res.status(409).json({ success: false, codigo: 'sin_buzon', error: 'El buzón de la Curaduría aún no está configurado para enviar correos' });
-        }
         const config = await leerConfig();
-        await enviarCorreo({ para, asunto, html: textoACorreo(texto), copiaA: config.copiaA });
-        const registro = { fecha: new Date().toISOString(), por: auth.usuario.nombre || auth.usuario.username, para };
+        const de = remitenteDe(tipo);
+        try {
+          await enviarCorreo({ de, para, asunto, html: textoACorreo(texto), copiaA: config.copiaA });
+        } catch (e) {
+          return res.status(e.sinPermiso ? 409 : 502).json({ success: false, codigo: e.sinPermiso ? 'sin_permiso' : 'error_envio', error: e.message });
+        }
+        const registro = { fecha: new Date().toISOString(), por: auth.usuario.nombre || auth.usuario.username, para, de };
         await redis(['HSET', CLAVE_CORREOS, `${radicado}|${tipo}`, JSON.stringify(registro)]);
         await redis(['LPUSH', CLAVE_LOG, JSON.stringify({
           fecha: registro.fecha, radicado, tipo: tipo === 'acta' ? 'correo_acta' : 'correo_faltantes', correo: para,
           canal: 'correo', resultado: 'enviado', origen: 'manual', por: registro.por, limite: null, diasRestantes: null, solicitante: ''
         })]);
         return res.status(200).json({ success: true, clave: `${radicado}|${tipo}`, registro });
+      }
+
+      // Plantilla de correo: Johana edita la de faltantes, Valentina la del acta, admins ambas
+      if (body.accion === 'plantillaCorreo') {
+        const tipo = TIPOS_CORREO[body.tipo] ? body.tipo : null;
+        if (!tipo) return res.status(400).json({ success: false, error: 'Tipo de plantilla inválido' });
+        if (!TIPOS_CORREO[tipo].includes(auth.usuario.rol)) return res.status(403).json({ success: false, error: 'Sin permiso para esta plantilla' });
+        const actuales = (await leerJSON(CLAVE_PLANTILLAS, {})) || {};
+        if (body.restaurar) {
+          delete actuales[tipo];
+        } else {
+          const asunto = txt(body.asunto, 200);
+          const texto = String(body.texto || '').slice(0, 20000);
+          if (!asunto || texto.trim().length < 20) return res.status(400).json({ success: false, error: 'La plantilla necesita asunto y texto' });
+          actuales[tipo] = { asunto, texto, actualizado: new Date().toISOString(), por: auth.usuario.nombre || auth.usuario.username };
+        }
+        await guardarJSON(CLAVE_PLANTILLAS, actuales);
+        return res.status(200).json({ success: true, plantilla: actuales[tipo] || PLANTILLAS_POR_DEFECTO[tipo] });
       }
 
       if (body.accion === 'config') {

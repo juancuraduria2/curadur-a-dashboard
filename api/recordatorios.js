@@ -1,6 +1,6 @@
 import { verificarToken, puedeAdministrativo } from './_lib/auth.js';
 import { leerProyectos } from './_lib/excel.js';
-import { PORTAL_URL, correoValido, enviarCorreo, escapar } from './_lib/correo.js';
+import { PORTAL_URL, correoValido, enviarCorreo, escapar, remitenteDe } from './_lib/correo.js';
 import { redis } from './_lib/redis.js';
 import { aTextoCorto, esHabil, hoyBogota } from './_lib/fechas.js';
 import {
@@ -27,9 +27,10 @@ import {
 // El estado de cada radicado se guarda en Redis (adm:etapas) solo en la
 // ejecución del cron; la primera vez solo se registra, sin enviar.
 //
-// Correo: Microsoft Graph sendMail desde el buzón MAIL_SENDER.
+// Correo: Microsoft Graph sendMail. Requisitos de LDF y valla salen de ldf@;
+// acta, pagos y avisos de etapa salen de controldeterminos@ (ver _lib/correo.js).
 // Requiere el permiso de aplicación Mail.Send en la app de Azure.
-// Mientras "envioActivo" esté apagado o falte MAIL_SENDER, todo es SIMULACIÓN.
+// Mientras "envioActivo" esté apagado, todo es SIMULACIÓN.
 
 const CLAVE_LOG = 'adm:recordatorios:log';
 const CLAVE_ETAPAS = 'adm:etapas';
@@ -129,7 +130,7 @@ export default async (req, res) => {
 
     const [excel, config] = await Promise.all([leerProyectos({ incluirPrivados: true }), leerConfig()]);
     const columnasDisponibles = columnasDisponiblesDe(excel.noEncontradas);
-    const envioReal = config.envioActivo && Boolean(process.env.MAIL_SENDER) && !pidioSimulacion;
+    const envioReal = config.envioActivo && !pidioSimulacion;
 
     const resultados = [];
     for (const p of excel.proyectos) {
@@ -152,6 +153,7 @@ export default async (req, res) => {
 
         try {
           await enviarCorreo({
+            de: remitenteDe(v.tipo),
             para: correo,
             copiaA: config.copiaA,
             asunto: `Recordatorio: ${v.etiqueta} — radicado ${base.radicado} (${aTextoCorto(v.limite)})`,
@@ -190,7 +192,7 @@ export default async (req, res) => {
       if (!envioReal) { resultados.push({ ...base, resultado: 'simulado' }); continue; }
       try {
         await enviarCorreo({
-          para: correo, copiaA: config.copiaA,
+          de: remitenteDe('etapa'), para: correo, copiaA: config.copiaA,
           asunto: `Su proyecto ${base.radicado} avanzó: ${etapaCliente(estado).texto}`,
           html: plantillaEtapa({ p, estado })
         });
@@ -218,7 +220,6 @@ export default async (req, res) => {
       modo: envioReal ? 'envio' : 'simulacion',
       motivoSimulacion: envioReal ? null
         : pidioSimulacion ? 'Ejecución de prueba'
-        : !process.env.MAIL_SENDER ? 'Falta configurar el buzón remitente (MAIL_SENDER)'
         : 'El envío automático está apagado en Configuración',
       columnasNoEncontradas: excel.noEncontradas,
       totales: { enviados: cuenta('enviado'), simulados: cuenta('simulado'), sinCorreo: cuenta('sin_correo'), errores: cuenta('error') },

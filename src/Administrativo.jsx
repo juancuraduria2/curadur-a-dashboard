@@ -124,6 +124,8 @@ const STYLES_ADM = `
 .chk-archivo span { color: #90a4ae; }
 .chk-revision { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .chk-revision .adm-btn { padding: 6px 12px; font-size: 13px; }
+.adm-campos-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.adm-campos-chips .adm-chip { font-size: 12px; padding: 5px 10px; background: #e3f2fd; border-color: #bbdefb; color: #1565c0; }
 .adm-modal-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 500; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .adm-modal { background: white; border-radius: 14px; padding: 24px; width: 100%; max-width: 720px; max-height: 92vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
 .adm-modal h3 { font-size: 17px; margin-bottom: 16px; display: flex; gap: 8px; align-items: center; }
@@ -210,7 +212,8 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
   if (error && !datos) return <div className="error-msg">Error: {error} <button className="adm-btn sec" onClick={cargar}>Reintentar</button></div>;
 
   const actualizarCorreo = (clave, registro) => setDatos(d => ({ ...d, correosEnviados: { ...(d.correosEnviados || {}), [clave]: registro } }));
-  const comunes = { datos, api, usuario, onDesist: actualizarDesist, onCorreo: actualizarCorreo };
+  const actualizarPlantilla = (tipo, plantilla) => setDatos(d => ({ ...d, plantillasCorreo: { ...d.plantillasCorreo, [tipo]: plantilla } }));
+  const comunes = { datos, api, usuario, onDesist: actualizarDesist, onCorreo: actualizarCorreo, onPlantilla: actualizarPlantilla };
 
   return (
     <div>
@@ -422,42 +425,104 @@ const fechaLarga = (s) => {
   const M = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   return `${parseInt(s.slice(8, 10), 10)} de ${M[parseInt(s.slice(5, 7), 10) - 1]} de ${s.slice(0, 4)}`;
 };
-const saludo = (p) => `${p.solicitante ? `Señor(a) ${p.solicitante}` : 'Señor(a) solicitante'}:`;
 const firma = (usuario, area) => `Cordialmente,\n\n${usuario?.nombre || ''}\n${area}\nCuraduría Urbana N.° 2 de Pereira`;
 
-function textoFaltantes(p, items, usuario) {
-  const aplicables = items.filter(d => d.estado !== 'no_aplica');
+const AREA_CORREO = { faltantes: 'Legal y debida forma', acta: 'Control de términos' };
+
+// Reemplaza {campo} por su valor; los campos desconocidos se dejan tal cual
+const rellenar = (plantilla, valores) => String(plantilla || '').replace(/\{([a-z_]+)\}/g, (m, k) => (valores[k] ?? m));
+
+function valoresCorreo(tipo, p, usuario, items) {
+  const tipoPlazo = tipo === 'acta' ? 'acta' : 'ldf';
+  const v = p.vencimientos.find(x => x.tipo === tipoPlazo);
+  const comunes = {
+    solicitante: p.solicitante || 'solicitante',
+    radicado: p.radicado,
+    fecha_limite: v ? fechaLarga(v.limite) : '[fecha límite]',
+    dias_restantes: v ? String(v.diasRestantes) : '[días]',
+    portal: PORTAL_URL,
+    firma: firma(usuario, AREA_CORREO[tipo])
+  };
+  if (tipo === 'acta') return { ...comunes, observaciones: '[PEGUE AQUÍ LAS OBSERVACIONES DE LA BITÁCORA]' };
+  const aplicables = (items || []).filter(d => d.estado !== 'no_aplica');
   const faltan = aplicables.filter(d => d.estado !== 'recibido');
-  const listos = aplicables.length - faltan.length;
-  const v = p.vencimientos.find(x => x.tipo === 'ldf');
-  return [
-    saludo(p),
-    `Revisamos la documentación de su solicitud con radicado ${p.radicado}. Para radicarla en legal y debida forma y continuar con el trámite, hace falta aportar lo siguiente:`,
-    faltan.map(d => `• ${d.nombre}${d.nota ? ` — ${d.nota}` : ''}`).join('\n'),
-    listos ? `Ya recibimos ${listos} de ${aplicables.length} requisitos.` : null,
-    v ? `Tiene plazo hasta el ${fechaLarga(v.limite)} (${v.diasRestantes} días hábiles) para completar los requisitos. Si el plazo vence sin completarlos, la solicitud puede entenderse desistida.` : null,
-    `Puede subir los documentos directamente en ${PORTAL_URL} ingresando con su número de radicado y la cédula o NIT del solicitante. Allí también puede ver en todo momento qué le falta.`,
-    firma(usuario, 'Legal y debida forma')
-  ].filter(Boolean).join('\n\n');
+  return {
+    ...comunes,
+    faltantes: faltan.map(d => `• ${d.nombre}${d.nota ? ` — ${d.nota}` : ''}`).join('\n'),
+    recibidos: String(aplicables.length - faltan.length),
+    total: String(aplicables.length)
+  };
 }
 
-function textoActa(p, usuario, config) {
-  const v = p.vencimientos.find(x => x.tipo === 'acta');
-  return [
-    saludo(p),
-    `Le informamos que la revisión técnica del proyecto con radicado ${p.radicado} generó las siguientes observaciones, que deben ser atendidas para continuar con el trámite:`,
-    '[PEGUE AQUÍ LAS OBSERVACIONES DE LA BITÁCORA]',
-    // Este correo NO menciona la ampliación de términos (eso va solo en el recordatorio de vencimiento)
-    v
-      ? `Tiene plazo hasta el ${fechaLarga(v.limite)} para dar respuesta.`
-      : `Tiene ${config.diasActa} días hábiles a partir de la notificación para dar respuesta.`,
-    'Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.',
-    `Puede consultar el estado de su proyecto en ${PORTAL_URL} con su número de radicado y la cédula o NIT del solicitante.`,
-    firma(usuario, 'Control de términos')
-  ].filter(Boolean).join('\n\n');
+function correoDesdePlantilla(datos, tipo, p, usuario, items) {
+  const pl = datos.plantillasCorreo?.[tipo] || {};
+  const valores = valoresCorreo(tipo, p, usuario, items);
+  return { asunto: rellenar(pl.asunto, valores), texto: rellenar(pl.texto, valores) };
 }
 
-function CorreoModal({ p, tipo, asuntoInicial, textoInicial, api, onEnviado, onCerrar }) {
+// Editor de la plantilla: Johana edita la de faltantes, Valentina la del acta
+const NOMBRES_CAMPO = {
+  solicitante: 'Solicitante', radicado: 'Radicado', faltantes: 'Lista de faltantes', recibidos: 'N.° recibidos',
+  total: 'N.° requisitos', fecha_limite: 'Fecha límite', dias_restantes: 'Días restantes', portal: 'Enlace al portal',
+  firma: 'Firma', observaciones: 'Observaciones (bitácora)'
+};
+
+function PlantillaModal({ tipo, datos, api, onGuardada, onCerrar }) {
+  const actual = datos.plantillasCorreo[tipo];
+  const [asunto, setAsunto] = useState(actual.asunto);
+  const [texto, setTexto] = useState(actual.texto);
+  const [estado, setEstado] = useState('');
+  const area = React.useRef(null);
+
+  const insertar = (campo) => {
+    const el = area.current;
+    const marca = `{${campo}}`;
+    const ini = el?.selectionStart ?? texto.length;
+    const fin = el?.selectionEnd ?? texto.length;
+    setTexto(texto.slice(0, ini) + marca + texto.slice(fin));
+    setTimeout(() => { el?.focus(); el?.setSelectionRange(ini + marca.length, ini + marca.length); }, 0);
+  };
+
+  const guardar = async (restaurar = false) => {
+    setEstado('guardando');
+    try {
+      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'plantillaCorreo', tipo, asunto, texto, restaurar }) });
+      onGuardada(tipo, r.plantilla);
+      if (restaurar) { setAsunto(r.plantilla.asunto); setTexto(r.plantilla.texto); }
+      setEstado('ok');
+    } catch (e) { setEstado(`Error: ${e.message}`); }
+  };
+
+  return (
+    <div className="adm-modal-fondo" onClick={onCerrar}>
+      <div className="adm-modal" onClick={e => e.stopPropagation()}>
+        <h3><Settings size={18} /> Plantilla: {tipo === 'acta' ? 'acta de observaciones' : 'faltantes de legal y debida forma'}</h3>
+        <p className="adm-sub">Este es el texto con el que se abre el correo. Los campos entre llaves se llenan solos con los datos de cada radicado. Haga clic en un campo para insertarlo donde está el cursor.</p>
+        <div className="adm-campos-chips">
+          {datos.camposPlantilla[tipo].map(c => <button key={c} className="adm-chip" onClick={() => insertar(c)}>{NOMBRES_CAMPO[c] || c}</button>)}
+        </div>
+        <label className="adm-campo">Asunto
+          <input value={asunto} onChange={e => setAsunto(e.target.value)} />
+        </label>
+        <label className="adm-campo">Texto
+          <textarea ref={area} value={texto} onChange={e => setTexto(e.target.value)} rows={18} />
+        </label>
+        {actual.por && <p className="adm-mini" style={{ marginBottom: 10 }}>Última edición: {actual.por} · {new Date(actual.actualizado).toLocaleDateString('es-CO')}</p>}
+        {estado === 'ok' && <div className="adm-ok">Plantilla guardada. Los próximos correos usarán este texto.</div>}
+        {estado.startsWith('Error') && <p className="error-msg">{estado}</p>}
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <button className="adm-btn sec" onClick={() => { if (confirm('¿Volver al texto original?')) guardar(true); }}>Restaurar texto original</button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="adm-btn sec" onClick={onCerrar}>Cerrar</button>
+            <button className="adm-btn" onClick={() => guardar(false)} disabled={estado === 'guardando'}><Save size={15} /> {estado === 'guardando' ? 'Guardando…' : 'Guardar plantilla'}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado, onCerrar }) {
   const [para, setPara] = useState(String(p.correo || '').split(/[;,\s]+/)[0] || '');
   const [asunto, setAsunto] = useState(asuntoInicial);
   const [texto, setTexto] = useState(textoInicial);
@@ -471,7 +536,7 @@ function CorreoModal({ p, tipo, asuntoInicial, textoInicial, api, onEnviado, onC
       onEnviado(r.clave, r.registro);
       setEstado('ok');
     } catch (e) {
-      setEstado(e.message.includes('no está configurado') ? 'sin_buzon' : `Error: ${e.message}`);
+      setEstado(e.message.includes('Mail.Send') ? 'sin_buzon' : `Error: ${e.message}`);
     }
   };
 
@@ -486,6 +551,7 @@ function CorreoModal({ p, tipo, asuntoInicial, textoInicial, api, onEnviado, onC
           </>
         ) : (
           <>
+            {de && <p className="adm-mini" style={{ marginBottom: 10 }}>De: <b>{de}</b></p>}
             <label className="adm-campo">Para
               <input value={para} onChange={e => setPara(e.target.value)} placeholder="correo@cliente.com" />
             </label>
@@ -498,7 +564,7 @@ function CorreoModal({ p, tipo, asuntoInicial, textoInicial, api, onEnviado, onC
             {pendienteBitacora && <div className="adm-aviso" style={{ margin: '0 0 12px' }}>Reemplace el texto entre corchetes por las observaciones de la bitácora antes de enviar.</div>}
             {estado === 'sin_buzon' && (
               <div className="adm-aviso" style={{ margin: '0 0 12px' }}>
-                El envío automático aún no está activo. Mientras tanto puede abrirlo en Outlook o copiar el texto.
+                Microsoft todavía no autoriza a la plataforma para enviar correos. Mientras se activa el permiso, puede abrirlo en Outlook o copiar el texto.
                 <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                   <a className="adm-btn sec" href={`mailto:${para}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(texto)}`}>Abrir en Outlook</a>
                   <button className="adm-btn sec" onClick={() => navigator.clipboard?.writeText(texto)}>Copiar texto</button>
@@ -577,11 +643,12 @@ function Resumen({ datos, irA }) {
 // 3. ACTAS Y PAGOS — Valentina
 // ============================================
 
-function ActasPagos({ datos, api, usuario, onDesist, onCorreo }) {
+function ActasPagos({ datos, api, usuario, onDesist, onCorreo, onPlantilla }) {
   const { proyectos, config } = datos;
   const [rangoActas, setRangoActas] = useState('todos');
   const [rangoPagos, setRangoPagos] = useState('todos');
   const [redactar, setRedactar] = useState(null);
+  const [editandoPlantilla, setEditandoPlantilla] = useState(false);
   const [buscarActa, setBuscarActa] = useState('');
   const coincidencias = buscarActa.trim().length >= 3
     ? proyectos.filter(p => !['EXPEDIDO', 'NEGADO', 'DESISTIDO'].includes(p.estado) && `${p.radicado} ${p.solicitante}`.toLowerCase().includes(buscarActa.toLowerCase())).slice(0, 6)
@@ -616,7 +683,11 @@ function ActasPagos({ datos, api, usuario, onDesist, onCorreo }) {
         ]} />
 
       <div className="adm-section">
-        <h3><FileText size={18} /> Actas de observaciones</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+          <h3 style={{ margin: 0 }}><FileText size={18} /> Actas de observaciones</h3>
+          <button className="adm-btn sec" onClick={() => setEditandoPlantilla(true)}><Settings size={15} /> Editar plantilla del acta</button>
+        </div>
+        {editandoPlantilla && <PlantillaModal tipo="acta" datos={datos} api={api} onGuardada={onPlantilla} onCerrar={() => setEditandoPlantilla(false)} />}
         <Chips opciones={OPC} valor={rangoActas} onCambio={setRangoActas} />
         <div className="adm-buscar-acta">
           <input className="search-input" placeholder="Enviar acta de otro radicado: escriba el número o el solicitante" value={buscarActa} onChange={e => setBuscarActa(e.target.value)} />
@@ -630,9 +701,9 @@ function ActasPagos({ datos, api, usuario, onDesist, onCorreo }) {
         </div>
         <TablaPlazos filas={filtrar(actas, rangoActas)} desdeLabel="Notificada" vacio="No hay actas en este filtro." accion={botonActa} />
         {redactar && (
-          <CorreoModal p={redactar} tipo="acta" api={api}
-            asuntoInicial={`Acta de observaciones — radicado ${redactar.radicado}`}
-            textoInicial={textoActa(redactar, usuario, config)}
+          <CorreoModal p={redactar} tipo="acta" api={api} de={datos.remitentes?.control}
+            asuntoInicial={correoDesdePlantilla(datos, 'acta', redactar, usuario).asunto}
+            textoInicial={correoDesdePlantilla(datos, 'acta', redactar, usuario).texto}
             onEnviado={onCorreo} onCerrar={() => setRedactar(null)} />
         )}
       </div>
@@ -684,11 +755,12 @@ const itemsDePlantilla = (plantillas, clave, previos = []) => {
   return [...base, ...propios];
 };
 
-function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo }) {
+function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla }) {
   const { proyectos, config, plantillas, hoy } = datos;
   const [filtro, setFiltro] = useState('ldf');
   const [devolviendo, setDevolviendo] = useState(null);
   const [redactando, setRedactando] = useState(false);
+  const [editandoPlantilla, setEditandoPlantilla] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState(null);
   const [items, setItems] = useState([]);
@@ -828,14 +900,16 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo }) {
                 <button className="adm-btn" disabled={completo || !aplicables.length} onClick={() => setRedactando(true)}>
                   <Mail size={15} /> Enviar faltantes al cliente
                 </button>
+                <button className="adm-btn sec" onClick={() => setEditandoPlantilla(true)}><Settings size={15} /> Editar plantilla</button>
                 <span className="adm-mini">
                   {textoEnviado(datos.correosEnviados?.[`${proyecto.radicado.toUpperCase().replace(/\s+/g, '')}|faltantes`]) || 'El correo se arma solo con lo que está sin tachar.'}
                 </span>
               </div>
+              {editandoPlantilla && <PlantillaModal tipo="faltantes" datos={datos} api={api} onGuardada={onPlantilla} onCerrar={() => setEditandoPlantilla(false)} />}
               {redactando && (
-                <CorreoModal p={proyecto} tipo="faltantes" api={api}
-                  asuntoInicial={`Documentos pendientes — radicado ${proyecto.radicado}`}
-                  textoInicial={textoFaltantes(proyecto, items, usuario)}
+                <CorreoModal p={proyecto} tipo="faltantes" api={api} de={datos.remitentes?.ldf}
+                  asuntoInicial={correoDesdePlantilla(datos, 'faltantes', proyecto, usuario, items).asunto}
+                  textoInicial={correoDesdePlantilla(datos, 'faltantes', proyecto, usuario, items).texto}
                   onEnviado={onCorreo} onCerrar={() => setRedactando(false)} />
               )}
 
@@ -983,14 +1057,14 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
     finally { setGuardando(false); }
   };
 
-  const activo = datos.config.envioActivo && datos.correoConfigurado;
+  const activo = datos.config.envioActivo;
 
   return (
     <>
       <div className={activo ? 'adm-ok' : 'adm-aviso'}>
         {activo
-          ? <>Envío automático <b>activo</b>. Todos los días hábiles a las 7:00 a. m. se envían los correos de recordatorio.</>
-          : <>Envío automático en <b>modo prueba</b>: no sale ningún correo. {!datos.correoConfigurado && 'Falta configurar el buzón remitente en Microsoft 365. '}{!datos.config.envioActivo && 'Actívelo en la configuración cuando haya revisado la simulación.'}</>}
+          ? <>Envío automático <b>activo</b>. Todos los días hábiles a las 7:00 a. m. se envían los recordatorios: requisitos y valla desde <b>{datos.remitentes?.ldf}</b>; actas, pagos y cambios de etapa desde <b>{datos.remitentes?.control}</b>.</>
+          : <>Envío automático en <b>modo prueba</b>: no sale ningún correo. {!datos.config.envioActivo && 'Actívelo en la configuración cuando haya revisado la simulación.'}</>}
       </div>
 
       <div className="adm-section">

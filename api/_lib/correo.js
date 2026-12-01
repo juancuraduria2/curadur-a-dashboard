@@ -1,9 +1,25 @@
 import { tokenGraph } from './excel.js';
 
 // ============================================
-// CORREO (Microsoft Graph sendMail desde el buzón MAIL_SENDER)
+// CORREO (Microsoft Graph sendMail)
 // ============================================
-// Requiere el permiso de aplicación Mail.Send en la app de Azure.
+// Cada área envía desde su buzón institucional:
+//  - Legal y debida forma (Johana): ldf@curaduria2pereira.com.co
+//  - Actas, pagos y avisos de etapa (Valentina): controldeterminos@curaduria2pereira.com.co
+// Requiere el permiso de aplicación Mail.Send en la app de Azure (con consentimiento
+// de administrador). Se recomienda limitarlo a estos buzones con una
+// ApplicationAccessPolicy de Exchange Online.
+
+export const REMITENTES = {
+  ldf: 'ldf@curaduria2pereira.com.co',
+  control: 'controldeterminos@curaduria2pereira.com.co'
+};
+
+// Qué buzón envía cada tipo de correo
+export const remitenteDe = (tipo) =>
+  ['faltantes', 'ldf', 'valla'].includes(tipo) ? REMITENTES.ldf : REMITENTES.control;
+
+export const MENSAJE_SIN_PERMISO = 'Microsoft todavía no autoriza a la plataforma para enviar correos (falta el permiso Mail.Send en Azure).';
 
 export const PORTAL_URL = process.env.PORTAL_URL || 'https://curadur-a-dashboard.vercel.app/consulta';
 
@@ -11,11 +27,9 @@ export const escapar = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '
 
 export const correoValido = (c) => /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(String(c || ''));
 
-export const buzonConfigurado = () => Boolean(process.env.MAIL_SENDER);
-
-export async function enviarCorreo({ para, copiaA, responderA, asunto, html }) {
+export async function enviarCorreo({ de, para, copiaA, responderA, asunto, html }) {
   const token = await tokenGraph();
-  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(process.env.MAIL_SENDER)}/sendMail`, {
+  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(de)}/sendMail`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -31,8 +45,14 @@ export async function enviarCorreo({ para, copiaA, responderA, asunto, html }) {
   });
   if (!r.ok) {
     let detalle = '';
-    try { detalle = (await r.json())?.error?.message || ''; } catch { /* sin cuerpo */ }
-    throw new Error(`Graph ${r.status} ${detalle}`.trim());
+    let codigo = '';
+    try { const e = (await r.json())?.error; detalle = e?.message || ''; codigo = e?.code || ''; } catch { /* sin cuerpo */ }
+    if (r.status === 403 || codigo === 'ErrorAccessDenied' || /Access is denied|Authorization_RequestDenied/i.test(detalle)) {
+      const err = new Error(MENSAJE_SIN_PERMISO);
+      err.sinPermiso = true;
+      throw err;
+    }
+    throw new Error(`No se pudo enviar el correo (${r.status}). ${detalle}`.trim());
   }
 }
 
@@ -60,3 +80,49 @@ export function textoACorreo(texto) {
 <tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Curaduría Urbana N.° 2 de Pereira · Puede responder este correo si tiene preguntas.</td></tr>
 </table></td></tr></table></body></html>`;
 }
+
+// ============================================
+// PLANTILLAS EDITABLES (correos que envían Johana y Valentina)
+// ============================================
+// Se guardan en Redis (adm:plantillas). Los campos entre llaves se reemplazan
+// con los datos del radicado al abrir el correo.
+
+export const CLAVE_PLANTILLAS = 'adm:plantillas';
+
+export const CAMPOS_PLANTILLA = {
+  faltantes: ['solicitante', 'radicado', 'faltantes', 'recibidos', 'total', 'fecha_limite', 'dias_restantes', 'portal', 'firma'],
+  acta: ['solicitante', 'radicado', 'observaciones', 'fecha_limite', 'dias_restantes', 'portal', 'firma']
+};
+
+export const PLANTILLAS_POR_DEFECTO = {
+  faltantes: {
+    asunto: 'Documentos pendientes — radicado {radicado}',
+    texto: `Señor(a) {solicitante}:
+
+Revisamos la documentación de su solicitud con radicado {radicado}. Para radicarla en legal y debida forma y continuar con el trámite, hace falta aportar lo siguiente:
+
+{faltantes}
+
+Ya recibimos {recibidos} de {total} requisitos.
+
+Tiene plazo hasta el {fecha_limite} ({dias_restantes} días hábiles) para completar los requisitos. Si el plazo vence sin completarlos, la solicitud puede entenderse desistida.
+
+Puede subir los documentos directamente en {portal} ingresando con su número de radicado y la cédula o NIT del solicitante. Allí también puede ver en todo momento qué le falta.
+
+{firma}`
+  },
+  acta: {
+    asunto: 'Acta de observaciones — radicado {radicado}',
+    texto: `Señor(a) {solicitante}:
+
+Le informamos que la revisión técnica del proyecto con radicado {radicado} generó las siguientes observaciones, que deben ser atendidas para continuar con el trámite:
+
+{observaciones}
+
+Tiene plazo hasta el {fecha_limite} para dar respuesta. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.
+
+Puede consultar el estado de su proyecto en {portal} con su número de radicado y la cédula o NIT del solicitante.
+
+{firma}`
+  }
+};

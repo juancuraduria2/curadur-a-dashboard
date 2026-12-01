@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Search, FileText, Clock, CheckCircle, Calendar, ArrowLeft, Building2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Search, FileText, Clock, CheckCircle, Calendar, ArrowLeft, Building2, Upload } from 'lucide-react';
 
 // ============================================
 // PORTAL DEL CLIENTE — /consulta
@@ -70,6 +70,11 @@ const STYLES_PORTAL = `
 .portal-req.ok .nombre { text-decoration: line-through; color: #90a4ae; }
 .portal-req small { display: block; font-size: 12px; color: #90a4ae; margin-top: 2px; }
 .portal-req small.nota { color: #e65100; }
+.portal-req small.revision { color: #1565c0; }
+.portal-subir { border: 1px solid #c62828; color: #c62828; background: #fff; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.portal-subir:disabled { opacity: .5; cursor: wait; }
+.portal-progreso { height: 5px; background: #eceff1; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.portal-progreso div { height: 100%; background: #1976d2; transition: width .2s; }
 .portal-ldf { display: flex; align-items: center; gap: 16px; }
 .portal-ldf .num { font-size: 36px; font-weight: 700; color: #c62828; line-height: 1; }
 .portal-ldf .num.ok { color: #388e3c; }
@@ -82,9 +87,12 @@ export default function Portal() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [proyecto, setProyecto] = useState(null);
+  const [subiendo, setSubiendo] = useState(null); // { id, progreso, error, ok }
+  const archivoRef = useRef(null);
+  const requisitoRef = useRef(null);
 
   const consultar = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     setError('');
     setCargando(true);
     try {
@@ -100,6 +108,35 @@ export default function Portal() {
       setError('No fue posible conectarse. Revise su conexión e intente de nuevo.');
     } finally {
       setCargando(false);
+    }
+  };
+
+  // Sube el archivo en partes de 3,75 MB a través del servidor
+  const elegirArchivo = (id) => { requisitoRef.current = id; archivoRef.current.value = ''; archivoRef.current.click(); };
+  const subir = async (archivo) => {
+    const id = requisitoRef.current;
+    if (!archivo || !id) return;
+    setSubiendo({ id, progreso: 0 });
+    try {
+      const r = await fetch('/api/portal', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ accion: 'iniciarCarga', radicado, documento, requisitoId: id, nombre: archivo.name, tamano: archivo.size })
+      });
+      const ini = await r.json();
+      if (!ini.success) throw new Error(ini.error);
+      for (let inicio = 0; inicio < archivo.size; inicio += ini.tamParte) {
+        const parte = archivo.slice(inicio, Math.min(inicio + ini.tamParte, archivo.size));
+        const rp = await fetch(`/api/portal?carga=${ini.token}&inicio=${inicio}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: parte
+        });
+        const dp = await rp.json();
+        if (!dp.success) throw new Error(dp.error);
+        setSubiendo({ id, progreso: Math.round(((inicio + parte.size) / archivo.size) * 100) });
+      }
+      setSubiendo({ id, ok: true });
+      await consultar();
+    } catch (e) {
+      setSubiendo({ id, error: e.message || 'No se pudo subir el archivo.' });
     }
   };
 
@@ -168,7 +205,7 @@ export default function Portal() {
 
             {p.ldf && (
               <div className="portal-card">
-                <h3><Clock size={18} /> Revisión de legal y debida forma</h3>
+                <h3><Clock size={18} /> Plazo de legal y debida forma</h3>
                 <div className="portal-ldf">
                   <div className={`num ${p.ldf.completada ? 'ok' : ''}`}>{p.ldf.completada ? '✓' : p.ldf.dias}</div>
                   <div className="portal-muted">
@@ -203,16 +240,31 @@ export default function Portal() {
                       : <>Ha aportado <b>{p.checklist.listos} de {p.checklist.total}</b>. Los que aparecen sin tachar son los que faltan.</>}
                   </p>
                   <div className="portal-barra"><div style={{ width: `${p.checklist.total ? (p.checklist.listos / p.checklist.total) * 100 : 0}%` }} /></div>
-                  {p.requisitos.map((d, i) => (
-                    <div key={i} className={`portal-req ${d.aportado ? 'ok' : ''}`}>
-                      <span className="caja">{d.aportado && <CheckCircle size={16} />}</span>
-                      <div>
-                        <span className="nombre">{d.nombre}</span>
-                        {d.aportado && d.fecha && <small>Aportado el {fechaLarga(d.fecha)}</small>}
-                        {!d.aportado && d.nota && <small className="nota">{d.nota}</small>}
+                  <input ref={archivoRef} type="file" style={{ display: 'none' }} onChange={e => subir(e.target.files[0])}
+                    accept=".pdf,.jpg,.jpeg,.png,.heic,.dwg,.dxf,.zip,.rar,.doc,.docx,.xls,.xlsx" />
+                  {p.requisitos.map((d, i) => {
+                    const s = subiendo?.id === d.id ? subiendo : null;
+                    return (
+                      <div key={i} className={`portal-req ${d.aportado ? 'ok' : ''}`}>
+                        <span className="caja">{d.aportado && <CheckCircle size={16} />}</span>
+                        <div style={{ flex: 1 }}>
+                          <span className="nombre">{d.nombre}</span>
+                          {d.aportado && d.fecha && <small>Aportado el {fechaLarga(d.fecha)}</small>}
+                          {!d.aportado && d.enRevision && <small className="revision">Recibimos su archivo. Está en revisión.</small>}
+                          {!d.aportado && !d.enRevision && d.nota && <small className="nota">{d.nota}</small>}
+                          {!d.aportado && d.archivos.length > 0 && <small>Archivos enviados: {d.archivos.map(a => a.nombre).join(', ')}</small>}
+                          {s?.progreso !== undefined && !s.ok && !s.error && <div className="portal-progreso"><div style={{ width: `${s.progreso}%` }} /></div>}
+                          {s?.error && <small className="nota">{s.error}</small>}
+                        </div>
+                        {!d.aportado && (
+                          <button className="portal-subir" disabled={!!subiendo && !subiendo.ok && !subiendo.error} onClick={() => elegirArchivo(d.id)}>
+                            <Upload size={14} /> {d.archivos.length ? 'Subir otro' : 'Subir'}
+                          </button>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+                  <p className="portal-muted" style={{ fontSize: 12, marginTop: 10 }}>Puede subir PDF, imágenes, planos (DWG) o archivos comprimidos de hasta 100 MB.</p>
                 </>
               )}
             </div>

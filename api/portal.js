@@ -1,8 +1,9 @@
-import { leerProyectos } from './_lib/excel.js';
-import { redis } from './_lib/redis.js';
+import crypto from 'crypto';
+import { leerProyectos, sitioId, tokenGraph } from './_lib/excel.js';
+import { redis, leerJSON, guardarJSON } from './_lib/redis.js';
 import { hoyBogota } from './_lib/fechas.js';
 import {
-  ETAPAS_CLIENTE, columnasDisponiblesDe, etapaCliente, leerConfig, leerDocumentos,
+  ETAPAS_CLIENTE, CLAVE_DOCS_INDICE, claveDocs, columnasDisponiblesDe, etapaCliente, leerConfig, leerDocumentos,
   normalizarRadicado, resumenProyecto, soloDigitos
 } from './_lib/tramite.js';
 
@@ -15,6 +16,115 @@ import {
 // nunca datos internos (nombres de revisores, notas internas, contacto).
 //
 // Protección: máximo 10 consultas fallidas por IP cada 15 minutos.
+//
+// CARGA DE DOCUMENTOS (el cliente sube lo que le falta):
+// 1. POST { accion: 'iniciarCarga', radicado, documento, requisitoId, nombre, tamano }
+//    → crea una sesión de carga en SharePoint (carpeta "Portal clientes/<radicado>")
+//      y devuelve un token de un solo uso.
+// 2. POST /api/portal?carga=<token>&inicio=<byte>  (cuerpo binario, partes de 3,75 MB)
+//    → el servidor reenvía cada parte a SharePoint. Al llegar la última, el archivo
+//      queda registrado en el requisito y marcado "por revisar" para Johana.
+// Las partes pasan por el servidor porque Vercel limita cada petición a 4,5 MB.
+
+const MAX_BYTES = 100 * 1024 * 1024;
+const TAM_PARTE = 320 * 1024 * 12; // 3,75 MB (SharePoint exige múltiplos de 320 KB)
+const EXTENSIONES = ['pdf', 'jpg', 'jpeg', 'png', 'heic', 'dwg', 'dxf', 'zip', 'rar', 'doc', 'docx', 'xls', 'xlsx'];
+const claveCarga = (token) => `portal:carga:${token}`;
+const limpiarNombre = (n) => String(n || 'archivo').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^A-Za-z0-9._ -]/g, '').replace(/\s+/g, ' ').trim().slice(-120) || 'archivo';
+
+async function leerCuerpoBinario(req) {
+  if (Buffer.isBuffer(req.body)) return req.body;
+  const partes = [];
+  for await (const c of req) partes.push(c);
+  return Buffer.concat(partes);
+}
+
+// Recibe una parte del archivo y la reenvía a SharePoint
+async function recibirParte(req, res) {
+  const token = String(req.query.carga || '').replace(/[^a-f0-9]/g, '');
+  const sesion = token && await leerJSON(claveCarga(token));
+  if (!sesion) return res.status(404).json({ success: false, error: 'La carga expiró. Vuelva a intentarlo.' });
+
+  const inicio = Number(req.query.inicio);
+  const datos = await leerCuerpoBinario(req);
+  if (!Number.isInteger(inicio) || inicio < 0 || !datos.length || inicio + datos.length > sesion.tamano) {
+    return res.status(400).json({ success: false, error: 'Parte del archivo inválida' });
+  }
+
+  const r = await fetch(sesion.uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Length': String(datos.length),
+      'Content-Range': `bytes ${inicio}-${inicio + datos.length - 1}/${sesion.tamano}`
+    },
+    body: datos
+  });
+  if (r.status === 202) return res.status(200).json({ success: true, completo: false });
+  if (r.status !== 200 && r.status !== 201) {
+    let detalle = '';
+    try { detalle = (await r.json())?.error?.message || ''; } catch { /* sin cuerpo */ }
+    return res.status(502).json({ success: false, error: `No se pudo guardar el archivo. ${detalle}`.trim() });
+  }
+
+  // Último trozo: SharePoint devuelve el archivo creado
+  const archivo = await r.json();
+  const registro = (await leerJSON(claveDocs(sesion.radicado))) || { items: [] };
+  const hoy = hoyBogota();
+  registro.items = (registro.items || []).map(d => d.id !== sesion.requisitoId ? d : {
+    ...d,
+    enRevision: true,
+    archivos: [...(d.archivos || []), {
+      id: archivo.id, nombre: archivo.name, url: archivo.webUrl, tamano: archivo.size, fecha: hoy
+    }].slice(-10)
+  });
+  registro.actualizado = new Date().toISOString();
+  registro.actualizadoPor = 'Cliente (portal)';
+  await guardarJSON(claveDocs(sesion.radicado), registro);
+  await redis(['SADD', CLAVE_DOCS_INDICE, sesion.radicado]);
+  await redis(['DEL', claveCarga(token)]);
+  return res.status(200).json({ success: true, completo: true, nombre: archivo.name });
+}
+
+// Prepara la carga de un archivo para un requisito
+async function iniciarCarga(body, radicado, res) {
+  const registro = (await leerJSON(claveDocs(radicado))) || { items: [] };
+  const req = (registro.items || []).find(d => d.id === String(body.requisitoId || ''));
+  if (!req || req.estado !== 'faltante') {
+    return res.status(400).json({ success: false, error: 'Ese requisito no está pendiente.' });
+  }
+  const tamano = Number(body.tamano);
+  if (!Number.isInteger(tamano) || tamano <= 0 || tamano > MAX_BYTES) {
+    return res.status(400).json({ success: false, error: 'El archivo debe pesar menos de 100 MB.' });
+  }
+  const nombre = limpiarNombre(body.nombre);
+  const ext = nombre.split('.').pop().toLowerCase();
+  if (!EXTENSIONES.includes(ext)) {
+    return res.status(400).json({ success: false, error: `Tipo de archivo no permitido. Use: ${EXTENSIONES.join(', ')}.` });
+  }
+
+  const carpeta = `Portal clientes/${radicado.replace(/[^A-Z0-9-]/g, '_')}`;
+  const ruta = `${carpeta}/${req.id} - ${nombre}`;
+  const token = await tokenGraph();
+  const r = await fetch(
+    `https://graph.microsoft.com/v1.0/sites/${await sitioId()}/drive/root:/${encodeURI(ruta)}:/createUploadSession`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'rename' } })
+    }
+  );
+  const sesion = await r.json();
+  if (!sesion.uploadUrl) {
+    console.error('createUploadSession', r.status, JSON.stringify(sesion).slice(0, 300));
+    return res.status(502).json({ success: false, error: 'La carga de archivos no está disponible en este momento. Comuníquese con la Curaduría.' });
+  }
+
+  const tokenCarga = crypto.randomBytes(24).toString('hex');
+  await guardarJSON(claveCarga(tokenCarga), { uploadUrl: sesion.uploadUrl, radicado, requisitoId: req.id, tamano });
+  await redis(['EXPIRE', claveCarga(tokenCarga), 3600]);
+  return res.status(200).json({ success: true, token: tokenCarga, tamParte: TAM_PARTE });
+}
 
 const MAX_FALLIDOS = 10;
 const VENTANA_SEG = 15 * 60;
@@ -47,6 +157,8 @@ export default async (req, res) => {
 
   const claveIp = `portal:fallidos:${ipDe(req)}`;
   try {
+    if (req.query?.carga) return await recibirParte(req, res);
+
     const fallidos = Number(await redis(['GET', claveIp])) || 0;
     if (fallidos >= MAX_FALLIDOS) {
       return res.status(429).json({ success: false, error: 'Demasiados intentos. Intente de nuevo en 15 minutos.' });
@@ -70,6 +182,8 @@ export default async (req, res) => {
         error: 'No encontramos un proyecto con ese radicado y documento. Verifique los datos o comuníquese con la Curaduría.'
       });
     }
+
+    if (body.accion === 'iniciarCarga') return await iniciarCarga(body, radicado, res);
 
     const hoy = hoyBogota();
     const [config, documentos] = await Promise.all([leerConfig(), leerDocumentos([p.radicado])]);
@@ -102,7 +216,10 @@ export default async (req, res) => {
         checklist: r.checklist,
         requisitos: r.documentos
           .filter(d => d.estado !== 'no_aplica')
-          .map(d => ({ nombre: d.nombre, aportado: d.estado === 'recibido', fecha: d.recibido || null, nota: d.nota })),
+          .map(d => ({
+            id: d.id, nombre: d.nombre, aportado: d.estado === 'recibido', fecha: d.recibido || null, nota: d.nota,
+            enRevision: Boolean(d.enRevision), archivos: (d.archivos || []).map(a => ({ nombre: a.nombre, fecha: a.fecha }))
+          })),
         documentosActualizado: r.documentosActualizado
       }
     });

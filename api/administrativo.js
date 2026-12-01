@@ -1,11 +1,12 @@
 import { verificarToken, puedeAdministrativo } from './_lib/auth.js';
 import { leerProyectos } from './_lib/excel.js';
-import { redis, guardarJSON } from './_lib/redis.js';
+import { redis, guardarJSON, leerJSON } from './_lib/redis.js';
 import { hoyBogota, habilesEntre } from './_lib/fechas.js';
 import {
   CATALOGO_DOCUMENTOS, PLANTILLAS, CLAVE_CONFIG, CLAVE_DOCS_INDICE, CONFIG_POR_DEFECTO,
   claveDocs, columnasDisponiblesDe, leerConfig, leerDocumentos,
-  normalizarRadicado, resumenProyecto, ESTADOS_FINALES, estadoDe
+  normalizarRadicado, resumenProyecto, ESTADOS_FINALES, estadoDe,
+  CLAVE_DESIST, ESTADOS_DESIST, claveDesist, leerDesistimientos
 } from './_lib/tramite.js';
 import { fechaExcel } from './_lib/fechas.js';
 
@@ -17,6 +18,7 @@ import { fechaExcel } from './_lib/fechas.js';
 // GET  /api/administrativo           → proyectos con LDF, vencimientos y documentos + configuración
 // GET  /api/administrativo?log=1     → últimos recordatorios enviados o simulados
 // POST /api/administrativo { accion: 'documentos', radicado, items }  → guarda la lista de documentos
+// POST /api/administrativo { accion: 'desistimiento', radicado, tipo, limite, estado } → estado de la resolución
 // POST /api/administrativo { accion: 'config', config }               → guarda la configuración (solo admin)
 
 const CLAVE_LOG = 'adm:recordatorios:log';
@@ -32,6 +34,7 @@ function limpiarItems(items) {
     estado: ESTADOS_DOC.includes(d?.estado) ? d.estado : 'faltante',
     nota: txt(d?.nota, 300),
     condicional: Boolean(d?.condicional),
+    enRevision: d?.estado === 'recibido' ? false : Boolean(d?.enRevision),
     solicitado: fechaOk(d?.solicitado),
     recibido: d?.estado === 'recibido' ? (fechaOk(d?.recibido) || hoyBogota()) : null
   })).filter(d => d.nombre);
@@ -58,6 +61,7 @@ function limpiarConfig(c = {}) {
       pagos: listaDias(c.avisos?.pagos, d.avisos.pagos),
       acta: listaDias(c.avisos?.acta, d.avisos.acta)
     },
+    avisosEtapa: c.avisosEtapa === undefined ? d.avisosEtapa : Boolean(c.avisosEtapa),
     envioActivo: Boolean(c.envioActivo),
     copiaA: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(copia) ? copia : ''
   };
@@ -89,7 +93,10 @@ export default async (req, res) => {
         return rad && habilesEntre(rad, hoy) <= 260;
       });
 
-      const documentos = await leerDocumentos(relevantes.map(p => p.radicado));
+      const [documentos, desistimientos] = await Promise.all([
+        leerDocumentos(relevantes.map(p => p.radicado)),
+        leerDesistimientos()
+      ]);
       const proyectos = relevantes.map(p => resumenProyecto(p, {
         config, columnasDisponibles, hoy,
         documentos: documentos[normalizarRadicado(p.radicado)]
@@ -103,6 +110,7 @@ export default async (req, res) => {
         catalogo: CATALOGO_DOCUMENTOS,
         plantillas: PLANTILLAS,
         proyectos,
+        desistimientos,
         columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
         columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
         correoConfigurado: Boolean(process.env.MAIL_SENDER),
@@ -117,15 +125,42 @@ export default async (req, res) => {
       if (body.accion === 'documentos') {
         const radicado = normalizarRadicado(body.radicado);
         if (!radicado || radicado.length > 40) return res.status(400).json({ success: false, error: 'Radicado inválido' });
+        // Los archivos los sube el cliente desde el portal: se conservan los del servidor
+        // y, si llegó uno nuevo mientras se editaba, el requisito sigue "por revisar".
+        const previo = (await leerJSON(claveDocs(radicado), { items: [] })) || { items: [] };
+        const previos = Object.fromEntries((previo.items || []).map(d => [d.id, d]));
+        const enviados = Array.isArray(body.items) ? body.items : [];
+        const items = limpiarItems(enviados).map((d, i) => {
+          const archivos = previos[d.id]?.archivos || [];
+          const conocidos = Array.isArray(enviados[i]?.archivos) ? enviados[i].archivos.length : 0;
+          const nuevoArchivo = archivos.length > conocidos;
+          return { ...d, archivos, enRevision: d.estado !== 'recibido' && (d.enRevision || nuevoArchivo) };
+        });
         const registro = {
           plantilla: Object.keys(PLANTILLAS).includes(body.plantilla) ? body.plantilla : null,
-          items: limpiarItems(body.items),
+          items,
           actualizado: new Date().toISOString(),
           actualizadoPor: auth.usuario.nombre || auth.usuario.username
         };
         await guardarJSON(claveDocs(radicado), registro);
         await redis(['SADD', CLAVE_DOCS_INDICE, radicado]);
         return res.status(200).json({ success: true, registro });
+      }
+
+      if (body.accion === 'desistimiento') {
+        const radicado = normalizarRadicado(body.radicado);
+        const tipo = ['ldf', 'acta', 'pagos', 'valla'].includes(body.tipo) ? body.tipo : null;
+        const limite = fechaOk(body.limite);
+        const estado = ESTADOS_DESIST.includes(body.estado) ? body.estado : null;
+        if (!radicado || !tipo || !limite || !estado) return res.status(400).json({ success: false, error: 'Datos incompletos' });
+        const clave = claveDesist(radicado, tipo, limite);
+        if (estado === 'pendiente') {
+          await redis(['HDEL', CLAVE_DESIST, clave]);
+          return res.status(200).json({ success: true, clave, registro: null });
+        }
+        const registro = { estado, fecha: hoyBogota(), por: auth.usuario.nombre || auth.usuario.username, nota: txt(body.nota, 200) };
+        await redis(['HSET', CLAVE_DESIST, clave, JSON.stringify(registro)]);
+        return res.status(200).json({ success: true, clave, registro });
       }
 
       if (body.accion === 'config') {

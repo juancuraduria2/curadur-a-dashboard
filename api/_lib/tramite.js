@@ -22,6 +22,7 @@ export const CONFIG_POR_DEFECTO = {
     pagos: [10, 5, 2, 0],
     acta: [10, 5, 2, 0]
   },
+  avisosEtapa: true,         // avisar al cliente cuando su proyecto cambia de etapa
   envioActivo: false,        // false = modo prueba: se registra lo que se enviaría pero no sale ningún correo
   copiaA: ''                 // correo interno que recibe copia oculta de cada recordatorio
 };
@@ -235,7 +236,7 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
   if (radicacion && !fechaLdf) {
     const limite = sumarHabiles(radicacion, config.plazoLdfDias);
     const diasRestantes = habilesEntre(hoy, limite);
-    if (diasRestantes >= -30) lista.push({ tipo: 'ldf', limite, diasRestantes });
+    if (diasRestantes >= -30) lista.push({ tipo: 'ldf', desde: radicacion, limite, diasRestantes });
   }
 
   // 2. Valla: 5 días hábiles desde la fecha de LDF. Solo si el Excel tiene la
@@ -243,7 +244,7 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
   if (columnasDisponibles.fechaAporteValla && fechaLdf && !fechaExcel(p.fechaAporteValla)) {
     if (habilesEntre(fechaLdf, hoy) <= 30) {
       const limite = fechaExcel(p.fechaLimiteValla) || sumarHabiles(fechaLdf, config.diasValla);
-      lista.push({ tipo: 'valla', limite, diasRestantes: habilesEntre(hoy, limite) });
+      lista.push({ tipo: 'valla', desde: fechaLdf, limite, diasRestantes: habilesEntre(hoy, limite) });
     }
   }
 
@@ -255,7 +256,7 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
     const base = fechaExcel(p.actaFechaLimite) || sumarHabiles(notificacionActa, config.diasActa);
     const pidioAmpliacion = Boolean(fechaExcel(p.actaSolicitudAmpliacion));
     const limite = fechaExcel(p.actaFechaAmpliacion) || (pidioAmpliacion ? sumarHabiles(base, config.diasAmpliacionActa) : base);
-    lista.push({ tipo: 'acta', limite, diasRestantes: habilesEntre(hoy, limite), ampliacion: pidioAmpliacion });
+    lista.push({ tipo: 'acta', desde: notificacionActa, limite, diasRestantes: habilesEntre(hoy, limite), ampliacion: pidioAmpliacion });
   }
 
   // 4. Pagos: BC (fecha límite) sin BD (aporte)
@@ -302,6 +303,23 @@ export function resumenProyecto(p, { config, columnasDisponibles, documentos, ho
     documentosActualizado: docs.actualizado || null,
     documentosActualizadoPor: docs.actualizadoPor || null
   };
+}
+
+// ---------- Posibles desistimientos ----------
+// Plazos del cliente ya vencidos. Cada uno se identifica por radicado|tipo|fecha límite
+// y lleva el estado de la resolución que va registrando el equipo.
+
+export const CLAVE_DESIST = 'adm:desistimientos';
+export const ESTADOS_DESIST = ['pendiente', 'proyectada', 'notificada', 'descartada'];
+export const claveDesist = (radicado, tipo, limite) => `${normalizarRadicado(radicado)}|${tipo}|${limite}`;
+
+export async function leerDesistimientos() {
+  const plano = (await redis(['HGETALL', CLAVE_DESIST])) || [];
+  const mapa = {};
+  for (let i = 0; i < plano.length; i += 2) {
+    try { mapa[plano[i]] = JSON.parse(plano[i + 1]); } catch { /* ignorar */ }
+  }
+  return mapa;
 }
 
 // Qué columnas privadas sí existen en el Excel

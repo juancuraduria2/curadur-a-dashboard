@@ -3,7 +3,7 @@ import { leerProyectos, tokenGraph } from './_lib/excel.js';
 import { redis } from './_lib/redis.js';
 import { aTextoCorto, esHabil, hoyBogota } from './_lib/fechas.js';
 import {
-  columnasDisponiblesDe, estadoDe, ESTADOS_FINALES, leerConfig,
+  columnasDisponiblesDe, estadoDe, ESTADOS_FINALES, etapaCliente, leerConfig,
   normalizarRadicado, vencimientosDe
 } from './_lib/tramite.js';
 
@@ -21,11 +21,43 @@ import {
 //  - Cron: encabezado Authorization: Bearer CRON_SECRET (lo agrega Vercel).
 //  - Manual: token de sesión de un usuario admin o control.
 //
+// Además avisa al cliente cuando su proyecto cambia de etapa (pasa a revisión
+// técnica, se notifica el acta, queda viable para pagos o se expide la licencia).
+// El estado de cada radicado se guarda en Redis (adm:etapas) solo en la
+// ejecución del cron; la primera vez solo se registra, sin enviar.
+//
 // Correo: Microsoft Graph sendMail desde el buzón MAIL_SENDER.
 // Requiere el permiso de aplicación Mail.Send en la app de Azure.
 // Mientras "envioActivo" esté apagado o falte MAIL_SENDER, todo es SIMULACIÓN.
 
 const CLAVE_LOG = 'adm:recordatorios:log';
+const CLAVE_ETAPAS = 'adm:etapas';
+const ETAPAS_AVISABLES = ['REV_ARQ', 'REV_ESTR', 'ACTA_OBS', 'PAGOS', 'EXPEDIDO'];
+
+const TEXTO_ETAPA = {
+  REV_ARQ: 'Su solicitud quedó radicada en legal y debida forma y pasó a <strong>revisión técnica</strong>. Recuerde que tiene 5 días hábiles para aportar la fotografía de la valla.',
+  REV_ESTR: 'Su proyecto continúa en <strong>revisión técnica</strong>.',
+  ACTA_OBS: 'Se expidió el <strong>acta de observaciones</strong> de su proyecto. Tiene 30 días hábiles desde la notificación para dar respuesta, y puede solicitar una ampliación de 15 días hábiles.',
+  PAGOS: 'Su proyecto fue declarado <strong>viable</strong>. El siguiente paso es aportar los pagos de impuestos, expensas y demás obligaciones dentro del plazo.',
+  EXPEDIDO: 'Su <strong>licencia fue expedida</strong>. Comuníquese con la Curaduría para coordinar la entrega.'
+};
+
+function plantillaEtapa({ p, estado }) {
+  const nombre = escapar(String(p.solicitante || '').trim() || 'Señor(a) solicitante');
+  return `<!DOCTYPE html><html><body style="margin:0;background:#f5f5f5;font-family:Segoe UI,Arial,sans-serif;color:#333">
+<table width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0"><tr><td align="center">
+<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:10px;overflow:hidden;max-width:560px">
+<tr><td style="background:#c62828;color:#fff;padding:20px 28px;font-size:18px;font-weight:600">Curaduría Urbana N.° 2 de Pereira</td></tr>
+<tr><td style="padding:28px">
+<p style="margin:0 0 16px">${nombre}:</p>
+<p style="margin:0 0 16px">Le informamos que su proyecto con radicado <strong>${escapar(p.radicado)}</strong> avanzó de etapa.</p>
+<p style="margin:0 0 24px">${TEXTO_ETAPA[estado]}</p>
+<p style="margin:0 0 24px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>
+<p style="margin:0;font-size:13px;color:#777">Ingrese con su número de radicado y la cédula o NIT del solicitante.</p>
+</td></tr>
+<tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Este es un mensaje automático informativo; no reemplaza las notificaciones oficiales del trámite.</td></tr>
+</table></td></tr></table></body></html>`;
+}
 const claveEnviado = (rad, tipo, limite, dias) => `adm:rec:enviado:${normalizarRadicado(rad)}:${tipo}:${limite}:${dias}`;
 const correoValido = (c) => /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(c);
 const PORTAL_URL = process.env.PORTAL_URL || 'https://curadur-a-dashboard.vercel.app/consulta';
@@ -142,6 +174,45 @@ export default async (req, res) => {
           resultados.push({ ...base, resultado: 'error', detalle: e.message.slice(0, 200) });
         }
       }
+    }
+
+    // ---------- Avisos de cambio de etapa ----------
+    const plano = (await redis(['HGETALL', CLAVE_ETAPAS])) || [];
+    const previas = {};
+    for (let i = 0; i < plano.length; i += 2) previas[plano[i]] = plano[i + 1];
+    const primeraVez = plano.length === 0;
+    const nuevas = [];
+
+    for (const p of excel.proyectos) {
+      const clave = normalizarRadicado(p.radicado);
+      const estado = estadoDe(p);
+      const anterior = previas[clave];
+      if (anterior === estado) continue;
+      nuevas.push(clave, estado);
+      if (primeraVez || anterior === undefined || !config.avisosEtapa) continue;
+      if (!ETAPAS_AVISABLES.includes(estado) || etapaCliente(anterior).paso === etapaCliente(estado).paso) continue;
+
+      const correo = String(p.correo || '').trim().split(/[;,\s]+/)[0] || '';
+      const base = {
+        fecha: new Date().toISOString(), radicado: String(p.radicado).trim(), solicitante: String(p.solicitante || '').trim(),
+        tipo: 'etapa', etapa: etapaCliente(estado).texto, limite: null, diasRestantes: null, correo, canal: 'correo'
+      };
+      if (!correoValido(correo)) { resultados.push({ ...base, resultado: 'sin_correo' }); continue; }
+      if (!envioReal) { resultados.push({ ...base, resultado: 'simulado' }); continue; }
+      try {
+        await enviarCorreo({
+          para: correo, copiaA: config.copiaA,
+          asunto: `Su proyecto ${base.radicado} avanzó: ${etapaCliente(estado).texto}`,
+          html: plantillaEtapa({ p, estado })
+        });
+        resultados.push({ ...base, resultado: 'enviado' });
+      } catch (e) {
+        resultados.push({ ...base, resultado: 'error', detalle: e.message.slice(0, 200) });
+      }
+    }
+    // Solo el cron guarda las etapas (una simulación manual no debe "gastar" los avisos)
+    if (acceso.origen === 'cron' && nuevas.length) {
+      for (let i = 0; i < nuevas.length; i += 200) await redis(['HSET', CLAVE_ETAPAS, ...nuevas.slice(i, i + 200)]);
     }
 
     // Registro (los simulados manuales no ensucian el historial)

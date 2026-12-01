@@ -9,17 +9,17 @@ import { Clock, AlertTriangle, FileText, Bell, Settings, RefreshCw, Save, Plus, 
 // Datos: /api/administrativo (Excel + Redis) y /api/recordatorios.
 //
 // Pestañas:
-//  1. Resumen         — indicadores y tiempos de legal y debida forma por mes
-//  2. Legal y debida forma — lista de requisitos por radicado: se tacha lo que
-//     el cliente aportó; lo que falta queda sin tachar (el cliente la ve en el portal)
-//  3. Vencimientos    — valla, pagos y respuesta al acta, con contacto al cliente
-//  4. Recordatorios   — prueba de envío, historial y configuración
+//  1. Resumen (admins)               — las dos áreas y todo lo que vence pronto
+//  2. Legal y debida forma (Johana)  — lista de requisitos por radicado, archivos
+//     que sube el cliente, valla y posibles desistimientos por LDF
+//  3. Actas y pagos (Valentina)      — actas de observaciones, pagos y posibles desistimientos
+//  4. Recordatorios (admins)         — prueba de envío, historial y configuración
 
 export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'control', 'legal'].includes(usuario.rol);
 
 const PORTAL_URL = `${typeof window !== 'undefined' ? window.location.origin : ''}/consulta`;
 const corta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
-const TIPOS = { ldf: 'Requisitos LDF', valla: 'Valla', acta: 'Respuesta al acta', pagos: 'Pagos' };
+const TIPOS = { ldf: 'Requisitos LDF', valla: 'Foto de la valla', acta: 'Respuesta al acta', pagos: 'Pagos', etapa: 'Cambio de etapa' };
 
 const textoDias = (d) => (d < 0 ? `Vencido (${-d} d)` : d === 0 ? 'Hoy' : `${d} d hábiles`);
 const badgeDias = (d) => (d < 0 ? 'red' : d <= 2 ? 'red' : d <= 5 ? 'orange' : 'green');
@@ -96,14 +96,64 @@ const STYLES_ADM = `
 .chk-pill.on { border-color: #90a4ae; color: #90a4ae; }
 .chk-mini { border: none; background: none; color: #90a4ae; cursor: pointer; padding: 4px; }
 .chk-mini:hover { color: #37474f; }
+.adm-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }
+.adm-top h2 { font-size: 22px; }
+.adm-tab-resp { font-size: 11px; background: rgba(0,0,0,.08); padding: 2px 8px; border-radius: 10px; margin-left: 4px; }
+.adm-tab.active .adm-tab-resp { background: rgba(255,255,255,.25); }
+.adm-area { background: white; border-radius: 12px; padding: 20px 22px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 20px; border-top: 4px solid #c62828; }
+.adm-area-titulo { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 16px; }
+.adm-area-titulo h3 { font-size: 18px; margin-bottom: 4px; }
+.adm-area-titulo p { color: #78909c; font-size: 13px; max-width: 720px; line-height: 1.5; }
+.adm-resp { background: #fbe9e7; color: #b71c1c; padding: 6px 12px; border-radius: 16px; font-size: 13px; white-space: nowrap; }
+.adm-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.adm-kpi { background: #f7f8fa; border-radius: 10px; padding: 12px 14px; border-left: 4px solid #90a4ae; }
+.adm-kpi .v { font-size: 26px; font-weight: 700; color: #37474f; line-height: 1.1; }
+.adm-kpi .l { font-size: 12px; color: #607d8b; margin-top: 4px; }
+.adm-kpi.naranja { border-left-color: #f57c00; } .adm-kpi.naranja .v { color: #e65100; }
+.adm-kpi.rojo { border-left-color: #c62828; } .adm-kpi.rojo .v { color: #c62828; }
+.adm-kpi.azul { border-left-color: #1976d2; } .adm-kpi.azul .v { color: #1565c0; }
+.adm-kpi.morado { border-left-color: #7b1fa2; } .adm-kpi.morado .v { color: #7b1fa2; }
+.adm-resumen-areas { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.adm-resumen-areas .adm-area { margin-bottom: 20px; }
+.adm-select.estado-pendiente { border-color: #ef9a9a; color: #c62828; }
+.adm-select.estado-proyectada { border-color: #ffcc80; color: #e65100; }
+.adm-select.estado-notificada { border-color: #a5d6a7; color: #2e7d32; }
+.adm-select.estado-descartada { color: #90a4ae; }
+.chk-archivo { display: block; font-size: 13px; color: #1565c0; text-decoration: none; margin-top: 4px; }
+.chk-archivo span { color: #90a4ae; }
+.chk-revision { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.chk-revision .adm-btn { padding: 6px 12px; font-size: 13px; }
+@media (max-width: 900px) { .adm-resumen-areas { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .adm-grid2 { grid-template-columns: 1fr; } .adm-doc { grid-template-columns: 32px 1fr 32px; } .adm-doc .nota { grid-column: 2 / 4; } }
 `;
 
+// ============================================
+// ÁREAS Y PERMISOS
+// ============================================
+// Cada área tiene su responsable y su propia pestaña:
+//  - Legal y debida forma → Johana (rol legal)
+//  - Actas y pagos        → Valentina (rol control)
+// Los administradores ven todo, más el resumen y la configuración de recordatorios.
+
+const AREAS = {
+  resumen: { nombre: 'Resumen', icono: ClipboardList },
+  ldf: { nombre: 'Legal y debida forma', responsable: 'Johana', icono: FileText },
+  actas: { nombre: 'Actas y pagos', responsable: 'Valentina', icono: Clock },
+  recordatorios: { nombre: 'Recordatorios', icono: Bell }
+};
+
+const PESTANAS_POR_ROL = {
+  admin: ['resumen', 'ldf', 'actas', 'recordatorios'],
+  legal: ['ldf'],
+  control: ['actas', 'ldf']
+};
+
 export default function Administrativo({ token, usuario, onSesionExpirada }) {
+  const pestanas = PESTANAS_POR_ROL[usuario?.rol] || ['ldf'];
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
-  const [tab, setTab] = useState(usuario?.rol === 'legal' ? 'ldf' : 'resumen');
+  const [tab, setTab] = useState(pestanas[0]);
 
   const api = async (url, opciones = {}) => {
     const r = await fetch(url, {
@@ -135,25 +185,28 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
     }));
   };
 
+  const actualizarDesist = (clave, registro) => {
+    setDatos(d => {
+      const desistimientos = { ...d.desistimientos };
+      if (registro) desistimientos[clave] = registro; else delete desistimientos[clave];
+      return { ...d, desistimientos };
+    });
+  };
+
   if (cargando && !datos) return <div className="loading">Cargando módulo administrativo…</div>;
   if (error && !datos) return <div className="error-msg">Error: {error} <button className="adm-btn sec" onClick={cargar}>Reintentar</button></div>;
 
-  const TABS = [
-    ['resumen', 'Resumen', ClipboardList],
-    ['ldf', 'Legal y debida forma', Clock],
-    ['vencimientos', 'Vencimientos', AlertTriangle],
-    ['recordatorios', 'Recordatorios', Bell]
-  ];
+  const comunes = { datos, api, onDesist: actualizarDesist };
 
   return (
     <div>
       <style>{STYLES_ADM}</style>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+      <div className="adm-top">
         <div>
-          <h2 style={{ fontSize: 22 }}>Administrativo</h2>
+          <h2>Administrativo</h2>
           <p className="adm-mini">Datos del Excel al {corta(datos.hoy)} · {datos.proyectos.length} proyectos</p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="adm-btn sec" onClick={() => navigator.clipboard?.writeText(PORTAL_URL)} title={PORTAL_URL}>
             <Link2 size={15} /> Copiar enlace del portal
           </button>
@@ -161,7 +214,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
         </div>
       </div>
 
-      {datos.columnasNoEncontradas.length > 0 && (
+      {datos.columnasNoEncontradas.length > 0 && usuario?.rol === 'admin' && (
         <div className="adm-aviso">
           <b>Columnas del Excel que no encontré:</b> {datos.columnasNoEncontradas.join(', ')}.
           {' '}Mientras falten, {datos.columnasNoEncontradas.includes('fechaAporteValla') && 'no se controla la valla; '}
@@ -171,68 +224,220 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
         </div>
       )}
 
-      <div className="adm-tabs">
-        {TABS.map(([id, nombre, Icono]) => (
-          <button key={id} className={`adm-tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
-            <Icono size={15} /> {nombre}
-          </button>
-        ))}
-      </div>
+      {pestanas.length > 1 && (
+        <div className="adm-tabs">
+          {pestanas.map(id => {
+            const a = AREAS[id];
+            const Icono = a.icono;
+            return (
+              <button key={id} className={`adm-tab ${tab === id ? 'active' : ''}`} onClick={() => setTab(id)}>
+                <Icono size={15} /> {a.nombre}{a.responsable && <span className="adm-tab-resp">{a.responsable}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {tab === 'resumen' && <Resumen datos={datos} irA={setTab} />}
-      {tab === 'ldf' && <Ldf datos={datos} api={api} onGuardado={actualizarDocs} />}
-      {tab === 'vencimientos' && <Vencimientos datos={datos} />}
+      {tab === 'ldf' && <Ldf {...comunes} onGuardado={actualizarDocs} />}
+      {tab === 'actas' && <ActasPagos {...comunes} />}
       {tab === 'recordatorios' && <Recordatorios datos={datos} api={api} usuario={usuario} onConfig={(config) => setDatos(d => ({ ...d, config }))} />}
     </div>
   );
 }
 
 // ============================================
-// 1. RESUMEN
+// PIEZAS COMUNES
 // ============================================
 
-function promedio(arr) { return arr.length ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null; }
+function EncabezadoArea({ area, descripcion, kpis }) {
+  const a = AREAS[area];
+  return (
+    <div className="adm-area">
+      <div className="adm-area-titulo">
+        <div>
+          <h3>{a.nombre}</h3>
+          <p>{descripcion}</p>
+        </div>
+        {a.responsable && <span className="adm-resp">Responsable: <b>{a.responsable}</b></span>}
+      </div>
+      <div className="adm-kpis">
+        {kpis.map(k => (
+          <div key={k.label} className={`adm-kpi ${k.tono || ''}`} onClick={k.onClick} style={k.onClick ? { cursor: 'pointer' } : undefined}>
+            <div className="v">{k.valor}</div>
+            <div className="l">{k.label}</div>
+            {k.nota && <div className="n">{k.nota}</div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const plazosDe = (proyectos, tipos) => proyectos
+  .flatMap(p => p.vencimientos.filter(v => tipos.includes(v.tipo)).map(v => ({ ...v, p })))
+  .sort((a, b) => a.diasRestantes - b.diasRestantes);
+
+const filtrarRango = (filas, rango) => filas.filter(v =>
+  rango === 'todos' ? true : rango === 'vencidos' ? v.diasRestantes < 0 : v.diasRestantes >= 0 && v.diasRestantes <= 10);
+
+function Chips({ opciones, valor, onCambio }) {
+  return (
+    <div className="adm-filtros">
+      {opciones.map(([id, n]) => (
+        <button key={id} className={`adm-chip ${valor === id ? 'active' : ''}`} onClick={() => onCambio(id)}>{n}</button>
+      ))}
+    </div>
+  );
+}
+
+function Contacto({ v }) {
+  const wa = telefonoWhatsapp(v.p.telefono);
+  const msg = mensajeCliente(v.p, v);
+  return (
+    <div className="adm-acciones">
+      {wa && <a className="adm-icon-btn wa" href={`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
+      {v.p.correo && <a className="adm-icon-btn" title={v.p.correo} href={`mailto:${v.p.correo}?subject=${encodeURIComponent(`Recordatorio radicado ${v.p.radicado}`)}&body=${encodeURIComponent(msg)}`}><Mail size={14} /></a>}
+      {!wa && !v.p.correo && <span className="adm-mini" style={{ color: '#c62828' }}>sin contacto</span>}
+    </div>
+  );
+}
+
+// Tabla de plazos del cliente. "desdeLabel" muestra la fecha de inicio del plazo.
+function TablaPlazos({ filas, desdeLabel, vacio }) {
+  return (
+    <div className="table"><table>
+      <thead><tr><th>Radicado</th><th>Solicitante</th>{desdeLabel && <th>{desdeLabel}</th>}<th>Fecha límite</th><th>Faltan</th><th>Contacto</th></tr></thead>
+      <tbody>
+        {filas.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#888' }}>{vacio || 'Nada en este filtro.'}</td></tr>}
+        {filas.map((v, i) => (
+          <tr key={`${v.p.radicado}-${v.tipo}-${i}`}>
+            <td><b>{v.p.radicado}</b><div className="adm-mini">{v.p.estadoLabel}</div></td>
+            <td>{v.p.solicitante || '—'}</td>
+            {desdeLabel && <td>{corta(v.desde)}</td>}
+            <td>{corta(v.limite)}{v.ampliacion && <div><span className="badge purple">con ampliación +15</span></div>}</td>
+            <td><span className={`badge ${badgeDias(v.diasRestantes)}`}>{textoDias(v.diasRestantes)}</span></td>
+            <td><Contacto v={v} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table></div>
+  );
+}
+
+// ============================================
+// POSIBLES DESISTIMIENTOS
+// ============================================
+// Plazos del cliente ya vencidos. El equipo marca en qué va la resolución.
+
+const ESTADOS_DESIST = [
+  ['pendiente', 'Pendiente', 'red'],
+  ['proyectada', 'Resolución proyectada', 'orange'],
+  ['notificada', 'Notificada', 'green'],
+  ['descartada', 'Descartada (sí aportó)', 'gray']
+];
+
+const claveDesist = (radicado, tipo, limite) => `${radicado.toUpperCase().replace(/\s+/g, '')}|${tipo}|${limite}`;
+
+function Desistimientos({ datos, api, onDesist, tipos }) {
+  const [verDescartados, setVerDescartados] = useState(false);
+  const [guardando, setGuardando] = useState(null);
+  const filas = plazosDe(datos.proyectos, tipos)
+    .filter(v => v.diasRestantes < 0)
+    .map(v => {
+      const clave = claveDesist(v.p.radicado, v.tipo, v.limite);
+      return { ...v, clave, registro: datos.desistimientos?.[clave] || null };
+    })
+    .filter(v => verDescartados || v.registro?.estado !== 'descartada');
+
+  const cambiar = async (v, estado) => {
+    setGuardando(v.clave);
+    try {
+      const r = await api('/api/administrativo', {
+        method: 'POST',
+        body: JSON.stringify({ accion: 'desistimiento', radicado: v.p.radicado, tipo: v.tipo, limite: v.limite, estado })
+      });
+      onDesist(r.clave, r.registro);
+    } catch (e) { alert(e.message); }
+    finally { setGuardando(null); }
+  };
+
+  return (
+    <div className="adm-section">
+      <h3><AlertTriangle size={18} /> Posibles desistimientos ({filas.filter(v => !v.registro || v.registro.estado === 'pendiente').length} pendientes)</h3>
+      <p className="adm-sub">Plazos vencidos sin que el cliente aportara. Verifique en el expediente antes de proyectar la resolución y vaya marcando el avance.</p>
+      <label className="adm-mini" style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>
+        <input type="checkbox" checked={verDescartados} onChange={e => setVerDescartados(e.target.checked)} /> Mostrar descartados
+      </label>
+      <div className="table"><table>
+        <thead><tr><th>Radicado</th><th>Solicitante</th><th>Plazo vencido</th><th>Venció</th><th>Resolución</th></tr></thead>
+        <tbody>
+          {filas.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: '#888' }}>No hay plazos vencidos.</td></tr>}
+          {filas.map(v => {
+            const estado = v.registro?.estado || 'pendiente';
+            return (
+              <tr key={v.clave}>
+                <td><b>{v.p.radicado}</b></td>
+                <td>{v.p.solicitante || '—'}</td>
+                <td>{TIPOS[v.tipo]}{v.ampliacion ? ' (con ampliación)' : ''}</td>
+                <td>{corta(v.limite)}<div className="adm-mini">hace {-v.diasRestantes} días hábiles</div></td>
+                <td>
+                  <select className={`adm-select estado-${estado}`} value={estado} disabled={guardando === v.clave} onChange={e => cambiar(v, e.target.value)}>
+                    {ESTADOS_DESIST.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+                  </select>
+                  {v.registro && <div className="adm-mini">{v.registro.por} · {corta(v.registro.fecha)}</div>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table></div>
+    </div>
+  );
+}
+
+// ============================================
+// 1. RESUMEN (administradores)
+// ============================================
 
 function Resumen({ datos, irA }) {
   const { proyectos, config } = datos;
   const enLdf = proyectos.filter(p => p.ldf?.enCurso && !p.ldf.revisar);
-  const porVencerLdf = enLdf.filter(p => p.ldf.restantes >= 0 && p.ldf.restantes <= 5);
-  const venc = proyectos.flatMap(p => p.vencimientos.map(v => ({ ...v, p })));
-  const proximos = venc.filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5).sort((a, b) => a.diasRestantes - b.diasRestantes);
-  const vencidos = venc.filter(v => v.diasRestantes < 0);
-  const sinContacto = [...new Set(venc.filter(v => !v.p.correo && !v.p.telefono).map(v => v.p.radicado))];
-  const conDocs = proyectos.filter(p => p.documentosFaltantes > 0);
+  const porRevisar = proyectos.filter(p => p.documentos.some(d => d.enRevision));
+  const ldfVencen = plazosDe(proyectos, ['ldf', 'valla']).filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5);
+  const actas = plazosDe(proyectos, ['acta']);
+  const pagos = plazosDe(proyectos, ['pagos']);
+  const desist = (tipos) => plazosDe(proyectos, tipos).filter(v => v.diasRestantes < 0)
+    .filter(v => !['notificada', 'descartada'].includes(datos.desistimientos?.[claveDesist(v.p.radicado, v.tipo, v.limite)]?.estado)).length;
+  const proximos = plazosDe(proyectos, ['ldf', 'valla', 'acta', 'pagos']).filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5);
 
   return (
     <>
-      <div className="stats-grid">
-        <div className="stat-card warning" style={{ cursor: 'pointer' }} onClick={() => irA('ldf')}>
-          <h3>Esperando legal y debida forma</h3><div className="value">{enLdf.length}</div>
-          <p className="adm-mini">{porVencerLdf.length} con 5 días o menos de los {config.plazoLdfDias}</p>
-        </div>
-        <div className="stat-card gold" style={{ cursor: 'pointer' }} onClick={() => irA('vencimientos')}>
-          <h3>Vencen en 5 días</h3><div className="value">{proximos.length}</div>
-          <p className="adm-mini">requisitos, valla, actas y pagos</p>
-        </div>
-        <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => irA('vencimientos')}>
-          <h3>Plazos vencidos</h3><div className="value">{vencidos.length}</div>
-          <p className="adm-mini">{sinContacto.length} sin correo ni teléfono</p>
-        </div>
-        <div className="stat-card gray" style={{ cursor: 'pointer' }} onClick={() => irA('ldf')}>
-          <h3>Con requisitos pendientes</h3><div className="value">{conDocs.length}</div>
-          <p className="adm-mini">según la lista de Johana</p>
-        </div>
+      <div className="adm-resumen-areas">
+        <EncabezadoArea area="ldf" descripcion={`Requisitos (${config.plazoLdfDias} días hábiles) y foto de la valla (${config.diasValla} días desde LDF)`} kpis={[
+          { label: 'Esperando LDF', valor: enLdf.length, onClick: () => irA('ldf') },
+          { label: 'Archivos por revisar', valor: porRevisar.length, tono: porRevisar.length ? 'azul' : '', onClick: () => irA('ldf') },
+          { label: 'Vencen en 5 días', valor: ldfVencen.length, tono: ldfVencen.length ? 'naranja' : '', onClick: () => irA('ldf') },
+          { label: 'Posibles desistimientos', valor: desist(['ldf']), tono: desist(['ldf']) ? 'rojo' : '', onClick: () => irA('ldf') }
+        ]} />
+        <EncabezadoArea area="actas" descripcion={`Respuesta al acta (${config.diasActa} + ${config.diasAmpliacionActa} días hábiles) y pagos`} kpis={[
+          { label: 'Actas esperando respuesta', valor: actas.filter(v => v.diasRestantes >= 0).length, onClick: () => irA('actas') },
+          { label: 'Pagos pendientes', valor: pagos.filter(v => v.diasRestantes >= 0).length, onClick: () => irA('actas') },
+          { label: 'Vencen en 5 días', valor: [...actas, ...pagos].filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5).length, tono: 'naranja', onClick: () => irA('actas') },
+          { label: 'Posibles desistimientos', valor: desist(['acta', 'pagos']), tono: desist(['acta', 'pagos']) ? 'rojo' : '', onClick: () => irA('actas') }
+        ]} />
       </div>
 
       <div className="adm-section">
-        <h3><AlertTriangle size={18} /> Vencen en los próximos 5 días hábiles</h3>
+        <h3><AlertTriangle size={18} /> Todo lo que vence en los próximos 5 días hábiles</h3>
         <div className="table"><table>
-          <thead><tr><th>Radicado</th><th>Solicitante</th><th>Plazo</th><th>Fecha límite</th><th>Faltan</th></tr></thead>
+          <thead><tr><th>Radicado</th><th>Solicitante</th><th>Plazo</th><th>Responsable</th><th>Fecha límite</th><th>Faltan</th></tr></thead>
           <tbody>
-            {proximos.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: '#888' }}>Nada vence en los próximos 5 días hábiles.</td></tr>}
-            {proximos.slice(0, 15).map((v, i) => (
+            {proximos.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#888' }}>Nada vence en los próximos 5 días hábiles.</td></tr>}
+            {proximos.slice(0, 20).map((v, i) => (
               <tr key={i}>
-                <td><b>{v.p.radicado}</b></td><td>{v.p.solicitante || '—'}</td><td>{TIPOS[v.tipo]}{v.ampliacion ? ' (con ampliación)' : ''}</td>
+                <td><b>{v.p.radicado}</b></td><td>{v.p.solicitante || '—'}</td><td>{TIPOS[v.tipo]}</td>
+                <td>{['ldf', 'valla'].includes(v.tipo) ? 'Johana' : 'Valentina'}</td>
                 <td>{corta(v.limite)}</td><td><span className={`badge ${badgeDias(v.diasRestantes)}`}>{textoDias(v.diasRestantes)}</span></td>
               </tr>
             ))}
@@ -244,11 +449,58 @@ function Resumen({ datos, irA }) {
 }
 
 // ============================================
-// 2. LEGAL Y DEBIDA FORMA — lista de requisitos
+// 3. ACTAS Y PAGOS — Valentina
+// ============================================
+
+function ActasPagos({ datos, api, onDesist }) {
+  const { proyectos, config } = datos;
+  const [rangoActas, setRangoActas] = useState('todos');
+  const [rangoPagos, setRangoPagos] = useState('todos');
+  const actas = plazosDe(proyectos, ['acta']);
+  const pagos = plazosDe(proyectos, ['pagos']);
+  const vigentes = (f) => f.filter(v => v.diasRestantes >= 0);
+  const pronto = (f) => f.filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5);
+  const OPC = [['todos', 'Vigentes'], ['proximos', 'Próximos 10 días'], ['vencidos', 'Vencidos']];
+  const filtrar = (f, r) => r === 'todos' ? vigentes(f) : filtrarRango(f, r);
+
+  return (
+    <>
+      <EncabezadoArea area="actas"
+        descripcion={`El cliente tiene ${config.diasActa} días hábiles desde la notificación del acta (+${config.diasAmpliacionActa} si pide ampliación) y el plazo de pagos que indica el Excel.`}
+        kpis={[
+          { label: 'Actas esperando respuesta', valor: vigentes(actas).length },
+          { label: 'Con ampliación', valor: vigentes(actas).filter(v => v.ampliacion).length, tono: 'morado' },
+          { label: 'Actas vencen en 5 días', valor: pronto(actas).length, tono: pronto(actas).length ? 'naranja' : '' },
+          { label: 'Pagos pendientes', valor: vigentes(pagos).length },
+          { label: 'Pagos vencen en 5 días', valor: pronto(pagos).length, tono: pronto(pagos).length ? 'naranja' : '' },
+          { label: 'Plazos vencidos', valor: [...actas, ...pagos].filter(v => v.diasRestantes < 0).length, tono: 'rojo' }
+        ]} />
+
+      <div className="adm-section">
+        <h3><FileText size={18} /> Actas de observaciones</h3>
+        <Chips opciones={OPC} valor={rangoActas} onCambio={setRangoActas} />
+        <TablaPlazos filas={filtrar(actas, rangoActas)} desdeLabel="Notificada" vacio="No hay actas en este filtro." />
+      </div>
+
+      <div className="adm-section">
+        <h3><Clock size={18} /> Pagos</h3>
+        <Chips opciones={OPC} valor={rangoPagos} onCambio={setRangoPagos} />
+        <TablaPlazos filas={filtrar(pagos, rangoPagos)} vacio="No hay pagos en este filtro." />
+      </div>
+
+      <Desistimientos datos={datos} api={api} onDesist={onDesist} tipos={['acta', 'pagos']} />
+    </>
+  );
+}
+
+// ============================================
+// 2. LEGAL Y DEBIDA FORMA — Johana
 // ============================================
 // La persona de legal y debida forma tacha lo que el cliente aportó.
 // Lo que no está tachado es lo que falta, y eso mismo ve el cliente en el portal.
 // Cada cambio se guarda solo (no hay botón de guardar).
+// Si el cliente sube un archivo desde el portal, el requisito queda "por revisar":
+// Johana lo abre en SharePoint y lo acepta (se tacha) o lo devuelve con una nota.
 
 const resumenDocs = (registro) => {
   const items = registro.items || [];
@@ -277,9 +529,10 @@ const itemsDePlantilla = (plantillas, clave, previos = []) => {
   return [...base, ...propios];
 };
 
-function Ldf({ datos, api, onGuardado }) {
+function Ldf({ datos, api, onGuardado, onDesist }) {
   const { proyectos, config, plantillas, hoy } = datos;
   const [filtro, setFiltro] = useState('ldf');
+  const [devolviendo, setDevolviendo] = useState(null);
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState(null);
   const [items, setItems] = useState([]);
@@ -291,7 +544,7 @@ function Ldf({ datos, api, onGuardado }) {
 
   const activos = proyectos.filter(p => !['EXPEDIDO', 'NEGADO', 'DESISTIDO'].includes(p.estado));
   const lista = activos
-    .filter(p => filtro === 'todos' ? true : filtro === 'faltan' ? p.checklist.faltan > 0 : p.ldf?.enCurso)
+    .filter(p => filtro === 'todos' ? true : filtro === 'faltan' ? p.checklist.faltan > 0 : filtro === 'revisar' ? p.documentos.some(d => d.enRevision) : p.ldf?.enCurso)
     .filter(p => !busqueda || `${p.radicado} ${p.solicitante}`.toLowerCase().includes(busqueda.toLowerCase()))
     .sort((a, b) => (b.ldf?.enCurso && !b.ldf.revisar ? b.ldf.dias : -1) - (a.ldf?.enCurso && !a.ldf.revisar ? a.ldf.dias : -1))
     .slice(0, 300);
@@ -329,7 +582,7 @@ function Ldf({ datos, api, onGuardado }) {
   const tachar = (i) => {
     const d = items[i];
     if (d.estado === 'recibido') cambiar(i, { estado: 'faltante', recibido: null });
-    else cambiar(i, { estado: 'recibido', recibido: hoy });
+    else cambiar(i, { estado: 'recibido', recibido: hoy, enRevision: false });
   };
   const cambiarPlantilla = (clave) => { setPlantilla(clave); guardar(itemsDePlantilla(plantillas, clave, items), clave); };
   const agregar = () => {
@@ -343,14 +596,30 @@ function Ldf({ datos, api, onGuardado }) {
   const listos = aplicables.filter(d => d.estado === 'recibido').length;
   const completo = aplicables.length > 0 && listos === aplicables.length;
 
+  const enLdf = proyectos.filter(p => p.ldf?.enCurso && !p.ldf.revisar);
+  const porRevisar = proyectos.filter(p => p.documentos.some(d => d.enRevision));
+  const plazosLdf = plazosDe(proyectos, ['ldf']);
+  const vallas = plazosDe(proyectos, ['valla']);
+  const [rangoValla, setRangoValla] = useState('todos');
+
   return (
     <>
+      <EncabezadoArea area="ldf"
+        descripcion={`El cliente tiene ${config.plazoLdfDias} días hábiles desde la radicación para completar los requisitos, y ${config.diasValla} días hábiles desde LDF para aportar la foto de la valla.`}
+        kpis={[
+          { label: 'Esperando LDF', valor: enLdf.length, onClick: () => setFiltro('ldf') },
+          { label: 'Archivos por revisar', valor: porRevisar.length, tono: porRevisar.length ? 'azul' : '', onClick: () => setFiltro('revisar') },
+          { label: 'Requisitos vencen en 5 días', valor: plazosLdf.filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5).length, tono: 'naranja' },
+          { label: 'Valla pendiente', valor: vallas.filter(v => v.diasRestantes >= 0).length },
+          { label: 'Plazos vencidos', valor: [...plazosLdf, ...vallas].filter(v => v.diasRestantes < 0).length, tono: 'rojo' }
+        ]} />
+
       <div className="adm-grid2">
         <div className="adm-section">
           <h3><Search size={18} /> Radicados</h3>
           <input className="search-input" style={{ width: '100%', marginBottom: 10 }} placeholder="Buscar radicado o solicitante" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
           <div className="adm-filtros">
-            {[['ldf', 'Esperando LDF'], ['faltan', 'Con faltantes'], ['todos', 'Todos']].map(([id, n]) => (
+            {[['ldf', 'Esperando LDF'], ['revisar', `Por revisar (${porRevisar.length})`], ['faltan', 'Con faltantes'], ['todos', 'Todos']].map(([id, n]) => (
               <button key={id} className={`adm-chip ${filtro === id ? 'active' : ''}`} onClick={() => setFiltro(id)}>{n}</button>
             ))}
           </div>
@@ -362,6 +631,7 @@ function Ldf({ datos, api, onGuardado }) {
                   {p.ldf?.enCurso && <span className={`badge ${p.ldf.revisar ? 'gray' : badgeSemaforo[p.ldf.semaforo]}`} title={p.ldf.revisar ? 'Revisar fechas en el Excel' : `Día ${p.ldf.dias} de ${p.ldf.plazo}`}>{p.ldf.revisar ? 'revisar' : `${p.ldf.dias}/${p.ldf.plazo} d`}</span>}
                 </div>
                 <small>{p.solicitante || 'Sin nombre'}</small>
+                {p.documentos.some(d => d.enRevision) && <small style={{ color: '#1565c0', fontWeight: 600 }}>📎 {p.documentos.filter(d => d.enRevision).length} archivo(s) nuevo(s) por revisar</small>}
                 <small>{p.checklist.total ? `${p.checklist.listos} de ${p.checklist.total} aportados` : 'Lista sin iniciar'} · {p.estadoLabel}</small>
               </div>
             ))}
@@ -408,6 +678,22 @@ function Ldf({ datos, api, onGuardado }) {
                     <span className="chk-nombre">{d.nombre}</span>
                     {d.estado === 'recibido' && d.recibido && <small>Aportado el {corta(d.recibido)}</small>}
                     {d.estado === 'no_aplica' && <small>No aplica para este proyecto</small>}
+                    {d.enRevision && <span className="badge blue" style={{ marginTop: 4, display: 'inline-block' }}>Archivo nuevo del cliente — por revisar</span>}
+                    {(d.archivos || []).map(a => (
+                      <a key={a.id} className="chk-archivo" href={a.url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>
+                        📎 {a.nombre} <span>· {corta(a.fecha)}</span>
+                      </a>
+                    ))}
+                    {d.enRevision && (
+                      <div className="chk-revision" onClick={e => e.stopPropagation()}>
+                        <button className="adm-btn" onClick={() => tachar(i)}><CheckCircle size={14} /> Aceptar</button>
+                        <button className="adm-btn sec" onClick={() => setDevolviendo(devolviendo === i ? null : i)}>Devolver al cliente</button>
+                      </div>
+                    )}
+                    {devolviendo === i && (
+                      <input autoFocus className="chk-input" onClick={e => e.stopPropagation()} placeholder="¿Qué debe corregir? (el cliente lo verá en el portal)"
+                        onKeyDown={e => { if (e.key === 'Enter' && e.target.value.trim()) { cambiar(i, { enRevision: false, nota: e.target.value.trim() }); setDevolviendo(null); } }} />
+                    )}
                     {d.nota && notaAbierta !== i && <small className="chk-nota">Nota para el cliente: {d.nota}</small>}
                     {notaAbierta === i && (
                       <input autoFocus className="chk-input" onClick={e => e.stopPropagation()} placeholder="Nota para el cliente (p. ej. falta la firma del ingeniero)"
@@ -445,6 +731,16 @@ function Ldf({ datos, api, onGuardado }) {
         </div>
       </div>
 
+      <div className="adm-section">
+        <h3><Clock size={18} /> Fotografía de la valla</h3>
+        <p className="adm-sub">{config.diasValla} días hábiles desde la fecha de legal y debida forma.</p>
+        <Chips opciones={[['todos', 'Vigentes'], ['proximos', 'Próximos 10 días'], ['vencidos', 'Vencidos']]} valor={rangoValla} onCambio={setRangoValla} />
+        <TablaPlazos filas={rangoValla === 'todos' ? vallas.filter(v => v.diasRestantes >= 0) : filtrarRango(vallas, rangoValla)} desdeLabel="Fecha LDF"
+          vacio={datos.columnasNoEncontradas.includes('fechaAporteValla') ? 'Falta la columna de aporte de valla en el Excel.' : 'No hay vallas pendientes en este filtro.'} />
+      </div>
+
+      <Desistimientos datos={datos} api={api} onDesist={onDesist} tipos={['ldf']} />
+
       <LdfTiempos proyectos={proyectos} config={config} />
     </>
   );
@@ -475,62 +771,7 @@ function LdfTiempos({ proyectos, config }) {
 }
 
 // ============================================
-// 3. VENCIMIENTOS
-// ============================================
-
-function Vencimientos({ datos }) {
-  const [tipo, setTipo] = useState('todos');
-  const [rango, setRango] = useState('proximos');
-
-  const filas = useMemo(() => datos.proyectos
-    .flatMap(p => p.vencimientos.map(v => ({ ...v, p })))
-    .filter(v => tipo === 'todos' || v.tipo === tipo)
-    .filter(v => rango === 'todos' ? true : rango === 'vencidos' ? v.diasRestantes < 0 : v.diasRestantes >= 0 && v.diasRestantes <= 10)
-    .sort((a, b) => a.diasRestantes - b.diasRestantes), [datos, tipo, rango]);
-
-  return (
-    <div className="adm-section">
-      <h3><AlertTriangle size={18} /> Plazos a cargo de los clientes</h3>
-      <p className="adm-sub">Los días son hábiles. Los recordatorios por correo salen solos; desde aquí puede escribirle al cliente por WhatsApp.</p>
-      <div className="adm-filtros">
-        {[['todos', 'Todos'], ['ldf', 'Requisitos LDF'], ['valla', 'Valla'], ['acta', 'Respuesta al acta'], ['pagos', 'Pagos']].map(([id, n]) => (
-          <button key={id} className={`adm-chip ${tipo === id ? 'active' : ''}`} onClick={() => setTipo(id)}>{n}</button>
-        ))}
-        <span style={{ width: 16 }} />
-        {[['proximos', 'Próximos 10 días'], ['vencidos', 'Vencidos'], ['todos', 'Todos']].map(([id, n]) => (
-          <button key={id} className={`adm-chip ${rango === id ? 'active' : ''}`} onClick={() => setRango(id)}>{n}</button>
-        ))}
-      </div>
-      <div className="table"><table>
-        <thead><tr><th>Radicado</th><th>Solicitante</th><th>Plazo</th><th>Fecha límite</th><th>Faltan</th><th>Contacto</th><th></th></tr></thead>
-        <tbody>
-          {filas.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: '#888' }}>Sin plazos en este filtro.</td></tr>}
-          {filas.map((v, i) => {
-            const wa = telefonoWhatsapp(v.p.telefono);
-            const msg = mensajeCliente(v.p, v);
-            return (
-              <tr key={`${v.p.radicado}-${v.tipo}-${i}`}>
-                <td><b>{v.p.radicado}</b><div className="adm-mini">{v.p.estadoLabel}</div></td>
-                <td>{v.p.solicitante || '—'}</td>
-                <td>{TIPOS[v.tipo]}{v.ampliacion ? <div className="adm-mini">con ampliación</div> : null}</td>
-                <td>{corta(v.limite)}</td>
-                <td><span className={`badge ${badgeDias(v.diasRestantes)}`}>{textoDias(v.diasRestantes)}</span></td>
-                <td className="adm-mini">{v.p.correo || <span style={{ color: '#c62828' }}>sin correo</span>}<br />{v.p.telefono || ''}</td>
-                <td><div className="adm-acciones">
-                  {wa && <a className="adm-icon-btn wa" href={`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
-                  {v.p.correo && <a className="adm-icon-btn" href={`mailto:${v.p.correo}?subject=${encodeURIComponent(`Recordatorio radicado ${v.p.radicado}`)}&body=${encodeURIComponent(msg)}`}><Mail size={14} /></a>}
-                </div></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table></div>
-    </div>
-  );
-}
-
-// ============================================
-// 4. RECORDATORIOS
+// 4. RECORDATORIOS (administradores)
 // ============================================
 
 const RESULTADOS = { enviado: ['green', 'Enviado'], simulado: ['blue', 'Simulado'], sin_correo: ['orange', 'Sin correo'], error: ['red', 'Error'] };
@@ -583,7 +824,7 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
 
       <div className="adm-section">
         <h3><Send size={18} /> ¿Qué se enviaría hoy?</h3>
-        <p className="adm-sub">Calcula los recordatorios de hoy sin enviar nada.</p>
+        <p className="adm-sub">Calcula los recordatorios de plazos y los avisos de cambio de etapa de hoy, sin enviar nada.</p>
         <button className="adm-btn" onClick={simular} disabled={ejecutando}><RefreshCw size={15} /> {ejecutando ? 'Calculando…' : 'Simular recordatorios de hoy'}</button>
         {prueba?.error && <p className="error-msg">{prueba.error}</p>}
         {prueba?.resultados && (
@@ -619,6 +860,10 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
             <input type="text" value={form.copiaA} disabled={!esAdmin} onChange={e => setForm({ ...form, copiaA: e.target.value })} placeholder="radicacion@curaduria2pereira.com.co" />
           </label>
           <label style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <input type="checkbox" checked={form.avisosEtapa !== false} disabled={!esAdmin} onChange={e => setForm({ ...form, avisosEtapa: e.target.checked })} />
+            Avisar al cliente cuando su proyecto cambie de etapa
+          </label>
+          <label style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <input type="checkbox" checked={form.envioActivo} disabled={!esAdmin} onChange={e => setForm({ ...form, envioActivo: e.target.checked })} />
             Enviar correos de verdad (apagar = modo prueba)
           </label>
@@ -644,8 +889,8 @@ function TablaLog({ filas, conFecha }) {
           return (
             <tr key={i}>
               {conFecha && <td className="adm-mini">{new Date(r.fecha).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}</td>}
-              <td><b>{r.radicado}</b></td><td>{r.solicitante || '—'}</td><td>{TIPOS[r.tipo]}</td>
-              <td>{corta(r.limite)}</td><td>{r.diasRestantes}</td><td className="adm-mini">{r.correo || '—'}</td>
+              <td><b>{r.radicado}</b></td><td>{r.solicitante || '—'}</td><td>{TIPOS[r.tipo]}{r.etapa ? <div className="adm-mini">{r.etapa}</div> : null}</td>
+              <td>{r.limite ? corta(r.limite) : '—'}</td><td>{r.diasRestantes ?? '—'}</td><td className="adm-mini">{r.correo || '—'}</td>
               <td><span className={`badge ${color}`} title={r.detalle || ''}>{texto}</span></td>
             </tr>
           );

@@ -187,6 +187,19 @@ export async function tokenGraph() {
   return data.access_token;
 }
 
+let sitioCache = null;
+export async function sitioId() {
+  if (sitioCache) return sitioCache;
+  const token = await tokenGraph();
+  const r = await fetch('https://graph.microsoft.com/v1.0/sites/curaduria2pereira.sharepoint.com:/sites/intranet', {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  const data = await r.json();
+  if (!data.id) throw new Error('No se encontró el sitio de SharePoint');
+  sitioCache = data.id;
+  return sitioCache;
+}
+
 const FILE_ID = '01WQFWMZ5Z3Y7KPKOJ2ZD2M7NFHUUHWQW3';
 const HOJA = 'Seguimiento Proyectos';
 const FILA_INICIO = 4239;
@@ -198,11 +211,7 @@ export async function leerProyectos({ incluirPrivados = false } = {}) {
   const token = await tokenGraph();
   const auth = { headers: { Authorization: `Bearer ${token}` } };
 
-  const siteData = await (await fetch(
-    'https://graph.microsoft.com/v1.0/sites/curaduria2pereira.sharepoint.com:/sites/intranet', auth
-  )).json();
-
-  const baseUrl = `https://graph.microsoft.com/v1.0/sites/${siteData.id}/drive/items/${FILE_ID}/workbook/worksheets('${HOJA}')`;
+  const baseUrl = `https://graph.microsoft.com/v1.0/sites/${await sitioId()}/drive/items/${FILE_ID}/workbook/worksheets('${HOJA}')`;
 
   // 1. Encabezados (fila 1) para ubicar columnas por nombre
   const headersData = await (await fetch(`${baseUrl}/range(address='A1:CZ1')`, auth)).json();

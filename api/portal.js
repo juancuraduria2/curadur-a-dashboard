@@ -98,10 +98,10 @@ export default async (req, res) => {
           meta: config.metaLdfDias
         } : null,
         vencimientos: r.vencimientos,
-        documentosFaltantes: r.documentos
-          .filter(d => d.estado !== 'recibido')
-          .map(d => ({ nombre: d.nombre, nota: d.nota, solicitado: d.solicitado })),
-        documentosRecibidos: r.documentos.filter(d => d.estado === 'recibido').length,
+        checklist: r.checklist,
+        requisitos: r.documentos
+          .filter(d => d.estado !== 'no_aplica')
+          .map(d => ({ nombre: d.nombre, aportado: d.estado === 'recibido', fecha: d.recibido || null, nota: d.nota })),
         documentosActualizado: r.documentosActualizado
       }
     });

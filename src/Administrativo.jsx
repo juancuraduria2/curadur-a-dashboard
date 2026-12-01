@@ -11,12 +11,12 @@ import { Clock, AlertTriangle, FileText, Bell, Settings, RefreshCw, Save, Plus, 
 //
 // Pestañas:
 //  1. Resumen         — indicadores y tiempos de legal y debida forma por mes
-//  2. Legal y debida forma — proyectos represados en LDF y tiempos recientes
+//  2. Legal y debida forma — lista de requisitos por radicado: se tacha lo que
+//     el cliente aportó; lo que falta queda sin tachar (el cliente la ve en el portal)
 //  3. Vencimientos    — valla, pagos y respuesta al acta, con contacto al cliente
-//  4. Documentos      — lista de documentos faltantes por radicado (la ve el cliente)
-//  5. Recordatorios   — prueba de envío, historial y configuración
+//  4. Recordatorios   — prueba de envío, historial y configuración
 
-export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'control'].includes(usuario.rol);
+export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'control', 'legal'].includes(usuario.rol);
 
 const PORTAL_URL = `${typeof window !== 'undefined' ? window.location.origin : ''}/consulta`;
 const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -78,6 +78,26 @@ const STYLES_ADM = `
 .adm-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .adm-form label { font-size: 13px; color: #555; display: flex; flex-direction: column; gap: 6px; }
 .adm-mini { font-size: 12px; color: #888; }
+.adm-select { padding: 9px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; max-width: 320px; }
+.chk-encabezado { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: #607d8b; font-size: 14px; margin: 18px 0 8px; }
+.chk-barra { height: 6px; background: #eceff1; border-radius: 3px; overflow: hidden; margin-bottom: 6px; }
+.chk-barra div { height: 100%; background: #388e3c; transition: width .3s; }
+.chk-item { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid #eee; }
+.chk-box { width: 40px; height: 40px; flex-shrink: 0; border: 1.5px solid #37474f; border-radius: 9px; background: white; cursor: pointer; display: flex; align-items: center; justify-content: center; color: white; }
+.chk-box.on { background: #388e3c; border-color: #388e3c; }
+.chk-box:disabled { border-color: #cfd8dc; cursor: default; }
+.chk-texto { flex: 1; cursor: pointer; min-width: 0; }
+.chk-nombre { font-size: 16px; color: #263238; }
+.chk-item.recibido .chk-nombre { text-decoration: line-through; color: #90a4ae; }
+.chk-item.no_aplica .chk-nombre { color: #b0bec5; }
+.chk-texto small { display: block; font-size: 12px; color: #90a4ae; margin-top: 3px; }
+.chk-texto small.chk-nota { color: #e65100; }
+.chk-input { width: 100%; margin-top: 6px; padding: 7px 9px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; }
+.chk-acciones { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
+.chk-pill { border: 1.5px solid #c58a2e; color: #c58a2e; background: white; border-radius: 16px; padding: 5px 14px; font-size: 13px; cursor: pointer; }
+.chk-pill.on { border-color: #90a4ae; color: #90a4ae; }
+.chk-mini { border: none; background: none; color: #90a4ae; cursor: pointer; padding: 4px; }
+.chk-mini:hover { color: #37474f; }
 @media (max-width: 900px) { .adm-grid2 { grid-template-columns: 1fr; } .adm-doc { grid-template-columns: 32px 1fr 32px; } .adm-doc .nota { grid-column: 2 / 4; } }
 `;
 
@@ -85,7 +105,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
-  const [tab, setTab] = useState('resumen');
+  const [tab, setTab] = useState(usuario?.rol === 'legal' ? 'ldf' : 'resumen');
 
   const api = async (url, opciones = {}) => {
     const r = await fetch(url, {
@@ -112,7 +132,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
     setDatos(d => ({
       ...d,
       proyectos: d.proyectos.map(p => p.radicado.toUpperCase().replace(/\s+/g, '') === radicado
-        ? { ...p, documentos: registro.items, documentosFaltantes: registro.items.filter(x => x.estado !== 'recibido').length, documentosActualizado: registro.actualizado }
+        ? { ...p, ...resumenDocs(registro) }
         : p)
     }));
   };
@@ -124,7 +144,6 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
     ['resumen', 'Resumen', ClipboardList],
     ['ldf', 'Legal y debida forma', Clock],
     ['vencimientos', 'Vencimientos', AlertTriangle],
-    ['documentos', 'Documentos', FileText],
     ['recordatorios', 'Recordatorios', Bell]
   ];
 
@@ -163,9 +182,8 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
       </div>
 
       {tab === 'resumen' && <Resumen datos={datos} irA={setTab} />}
-      {tab === 'ldf' && <Ldf datos={datos} />}
+      {tab === 'ldf' && <Ldf datos={datos} api={api} onGuardado={actualizarDocs} />}
       {tab === 'vencimientos' && <Vencimientos datos={datos} />}
-      {tab === 'documentos' && <Documentos datos={datos} api={api} onGuardado={actualizarDocs} />}
       {tab === 'recordatorios' && <Recordatorios datos={datos} api={api} usuario={usuario} onConfig={(config) => setDatos(d => ({ ...d, config }))} />}
     </div>
   );
@@ -222,8 +240,8 @@ function Resumen({ datos, irA }) {
           <h3>Plazos vencidos</h3><div className="value">{vencidos.length}</div>
           <p className="adm-mini">{sinContacto.length} sin correo ni teléfono</p>
         </div>
-        <div className="stat-card gray" style={{ cursor: 'pointer' }} onClick={() => irA('documentos')}>
-          <h3>Con documentos pendientes</h3><div className="value">{conDocs.length}</div>
+        <div className="stat-card gray" style={{ cursor: 'pointer' }} onClick={() => irA('ldf')}>
+          <h3>Con requisitos pendientes</h3><div className="value">{conDocs.length}</div>
           <p className="adm-mini">proyectos con lista abierta</p>
         </div>
       </div>
@@ -248,56 +266,232 @@ function Resumen({ datos, irA }) {
 }
 
 // ============================================
-// 2. LEGAL Y DEBIDA FORMA
+// 2. LEGAL Y DEBIDA FORMA — lista de requisitos
 // ============================================
+// La persona de legal y debida forma tacha lo que el cliente aportó.
+// Lo que no está tachado es lo que falta, y eso mismo ve el cliente en el portal.
+// Cada cambio se guarda solo (no hay botón de guardar).
 
-function Ldf({ datos }) {
-  const { proyectos, config } = datos;
-  const enCurso = proyectos.filter(p => p.ldf?.enCurso).sort((a, b) => b.ldf.dias - a.ldf.dias);
-  const hace30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-  const recientes = proyectos.filter(p => p.ldf?.fin && p.ldf.fin >= hace30).sort((a, b) => b.ldf.fin.localeCompare(a.ldf.fin));
-  const dentro = recientes.filter(p => p.ldf.dias <= config.metaLdfDias).length;
+const resumenDocs = (registro) => {
+  const items = registro.items || [];
+  const aplicables = items.filter(d => d.estado !== 'no_aplica');
+  const listos = aplicables.filter(d => d.estado === 'recibido').length;
+  return {
+    documentos: items,
+    plantilla: registro.plantilla,
+    checklist: { total: aplicables.length, listos, faltan: aplicables.length - listos },
+    documentosFaltantes: aplicables.length - listos,
+    documentosActualizado: registro.actualizado,
+    documentosActualizadoPor: registro.actualizadoPor
+  };
+};
+
+const itemsDePlantilla = (plantillas, clave, previos = []) => {
+  const porId = Object.fromEntries(previos.map(d => [d.id, d]));
+  const base = (plantillas[clave]?.items || []).map(r => ({
+    id: r.id, nombre: r.nombre, condicional: r.condicional,
+    estado: porId[r.id]?.estado || 'faltante',
+    nota: porId[r.id]?.nota || '',
+    recibido: porId[r.id]?.recibido || null
+  }));
+  // Los requisitos agregados a mano se conservan al cambiar de plantilla
+  const propios = previos.filter(d => d.id.startsWith('x'));
+  return [...base, ...propios];
+};
+
+function Ldf({ datos, api, onGuardado }) {
+  const { proyectos, config, plantillas, hoy } = datos;
+  const [filtro, setFiltro] = useState('ldf');
+  const [busqueda, setBusqueda] = useState('');
+  const [seleccion, setSeleccion] = useState(null);
+  const [items, setItems] = useState([]);
+  const [plantilla, setPlantilla] = useState('edificacion');
+  const [notaAbierta, setNotaAbierta] = useState(null);
+  const [nuevo, setNuevo] = useState('');
+  const [estadoGuardado, setEstadoGuardado] = useState('');
+  const temporizadores = React.useRef({});
+
+  const activos = proyectos.filter(p => !['EXPEDIDO', 'NEGADO', 'DESISTIDO'].includes(p.estado));
+  const lista = activos
+    .filter(p => filtro === 'todos' ? true : filtro === 'faltan' ? p.checklist.faltan > 0 : p.ldf?.enCurso)
+    .filter(p => !busqueda || `${p.radicado} ${p.solicitante}`.toLowerCase().includes(busqueda.toLowerCase()))
+    .sort((a, b) => (b.ldf?.enCurso ? b.ldf.dias : -1) - (a.ldf?.enCurso ? a.ldf.dias : -1))
+    .slice(0, 300);
+  const proyecto = proyectos.find(p => p.radicado === seleccion);
+
+  const elegir = (p) => {
+    const clave = p.plantilla || p.plantillaSugerida || 'edificacion';
+    setSeleccion(p.radicado);
+    setPlantilla(clave);
+    setItems(p.documentos.length ? p.documentos.map(d => ({ ...d })) : itemsDePlantilla(plantillas, clave));
+    setNotaAbierta(null);
+    setEstadoGuardado(p.documentos.length ? '' : 'nuevo');
+  };
+
+  const guardar = (nuevosItems, nuevaPlantilla = plantilla) => {
+    setItems(nuevosItems);
+    setEstadoGuardado('guardando');
+    const radicado = seleccion;
+    clearTimeout(temporizadores.current[radicado]);
+    temporizadores.current[radicado] = setTimeout(async () => {
+      try {
+        const { registro } = await api('/api/administrativo', {
+          method: 'POST',
+          body: JSON.stringify({ accion: 'documentos', radicado, plantilla: nuevaPlantilla, items: nuevosItems })
+        });
+        onGuardado(radicado.toUpperCase().replace(/\s+/g, ''), registro);
+        setEstadoGuardado('ok');
+      } catch (e) {
+        setEstadoGuardado(`Error: ${e.message}`);
+      }
+    }, 700);
+  };
+
+  const cambiar = (i, cambios) => guardar(items.map((d, j) => (j === i ? { ...d, ...cambios } : d)));
+  const tachar = (i) => {
+    const d = items[i];
+    if (d.estado === 'recibido') cambiar(i, { estado: 'faltante', recibido: null });
+    else cambiar(i, { estado: 'recibido', recibido: hoy });
+  };
+  const cambiarPlantilla = (clave) => { setPlantilla(clave); guardar(itemsDePlantilla(plantillas, clave, items), clave); };
+  const agregar = () => {
+    const n = nuevo.trim();
+    if (!n || items.some(d => d.nombre.toLowerCase() === n.toLowerCase())) return;
+    guardar([...items, { id: `x${Date.now()}`, nombre: n, estado: 'faltante', nota: '', condicional: false }]);
+    setNuevo('');
+  };
+
+  const aplicables = items.filter(d => d.estado !== 'no_aplica');
+  const listos = aplicables.filter(d => d.estado === 'recibido').length;
+  const completo = aplicables.length > 0 && listos === aplicables.length;
 
   return (
     <>
-      <div className="adm-section">
-        <h3><Clock size={18} /> Proyectos esperando legal y debida forma ({enCurso.length})</h3>
-        <p className="adm-sub">Días hábiles contados desde la radicación. Meta: {config.metaLdfDias} días. Esto es lo que el cliente ve en el portal.</p>
-        <div className="table"><table>
-          <thead><tr><th>Radicado</th><th>Solicitante</th><th>Trámite</th><th>Radicado el</th><th>Días hábiles</th><th>Documentos</th></tr></thead>
-          <tbody>
-            {enCurso.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#888' }}>No hay proyectos pendientes de LDF.</td></tr>}
-            {enCurso.map(p => (
-              <tr key={p.radicado}>
-                <td><b>{p.radicado}</b></td>
-                <td>{p.solicitante || '—'}</td>
-                <td>{p.modalidad || '—'}</td>
-                <td>{corta(p.fechaRadicacion)}</td>
-                <td><span className={`badge ${badgeSemaforo[p.ldf.semaforo]}`}>{p.ldf.dias} días</span></td>
-                <td>{p.documentosFaltantes > 0 ? <span className="badge orange">{p.documentosFaltantes} pendientes</span> : <span className="adm-mini">—</span>}</td>
-              </tr>
+      <div className="adm-grid2">
+        <div className="adm-section">
+          <h3><Search size={18} /> Radicados</h3>
+          <input className="search-input" style={{ width: '100%', marginBottom: 10 }} placeholder="Buscar radicado o solicitante" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
+          <div className="adm-filtros">
+            {[['ldf', 'Esperando LDF'], ['faltan', 'Con faltantes'], ['todos', 'Todos']].map(([id, n]) => (
+              <button key={id} className={`adm-chip ${filtro === id ? 'active' : ''}`} onClick={() => setFiltro(id)}>{n}</button>
             ))}
-          </tbody>
-        </table></div>
+          </div>
+          <div className="adm-lista-rad">
+            {lista.map(p => (
+              <div key={p.radicado} className={`adm-rad ${seleccion === p.radicado ? 'active' : ''}`} onClick={() => elegir(p)}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <b>{p.radicado}</b>
+                  {p.ldf?.enCurso && <span className={`badge ${badgeSemaforo[p.ldf.semaforo]}`}>{p.ldf.dias} d</span>}
+                </div>
+                <small>{p.solicitante || 'Sin nombre'}</small>
+                <small>{p.checklist.total ? `${p.checklist.listos} de ${p.checklist.total} aportados` : 'Lista sin iniciar'} · {p.estadoLabel}</small>
+              </div>
+            ))}
+            {lista.length === 0 && <div className="adm-rad"><small>Sin radicados en este filtro.</small></div>}
+          </div>
+        </div>
+
+        <div className="adm-section">
+          {!proyecto && (
+            <p className="adm-sub" style={{ margin: 0 }}>
+              Elija un radicado. Tache cada requisito a medida que el cliente lo aporte; lo que quede sin tachar es lo que falta,
+              y el cliente lo ve igual en el portal de consulta.
+            </p>
+          )}
+          {proyecto && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                <div>
+                  <h3 style={{ marginBottom: 4 }}><ClipboardList size={18} /> {proyecto.radicado}</h3>
+                  <p className="adm-mini">{proyecto.solicitante || 'Sin nombre'} · radicado el {corta(proyecto.fechaRadicacion)}
+                    {proyecto.ldf?.enCurso && <> · <b>{proyecto.ldf.dias} días hábiles</b> esperando LDF</>}
+                    {proyecto.ldf?.fin && <> · LDF el {corta(proyecto.ldf.fin)}</>}
+                  </p>
+                </div>
+                <select className="adm-select" value={plantilla} onChange={e => cambiarPlantilla(e.target.value)}>
+                  {Object.entries(plantillas).map(([k, v]) => <option key={k} value={k}>{v.nombre}</option>)}
+                </select>
+              </div>
+
+              <div className="chk-encabezado">
+                <span>{plantillas[plantilla]?.nombre.split(' (')[0]} · se radica ante Curaduría Urbana N.° 2 · <b>{listos} de {aplicables.length} aportados</b></span>
+                {completo && <span className="badge green">Completo</span>}
+              </div>
+              <div className="chk-barra"><div style={{ width: `${aplicables.length ? (listos / aplicables.length) * 100 : 0}%` }} /></div>
+
+              {items.map((d, i) => (
+                <div key={d.id} className={`chk-item ${d.estado}`}>
+                  <button className={`chk-box ${d.estado === 'recibido' ? 'on' : ''}`} disabled={d.estado === 'no_aplica'} onClick={() => tachar(i)}
+                    aria-label={d.estado === 'recibido' ? 'Desmarcar' : 'Marcar como aportado'}>
+                    {d.estado === 'recibido' && <CheckCircle size={20} />}
+                  </button>
+                  <div className="chk-texto" onClick={() => d.estado !== 'no_aplica' && tachar(i)}>
+                    <span className="chk-nombre">{d.nombre}</span>
+                    {d.estado === 'recibido' && d.recibido && <small>Aportado el {corta(d.recibido)}</small>}
+                    {d.estado === 'no_aplica' && <small>No aplica para este proyecto</small>}
+                    {d.nota && notaAbierta !== i && <small className="chk-nota">Nota para el cliente: {d.nota}</small>}
+                    {notaAbierta === i && (
+                      <input autoFocus className="chk-input" onClick={e => e.stopPropagation()} placeholder="Nota para el cliente (p. ej. falta la firma del ingeniero)"
+                        defaultValue={d.nota} onBlur={e => { cambiar(i, { nota: e.target.value }); setNotaAbierta(null); }}
+                        onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); }} />
+                    )}
+                  </div>
+                  <div className="chk-acciones">
+                    {d.condicional && (
+                      <button className={`chk-pill ${d.estado === 'no_aplica' ? 'on' : ''}`}
+                        onClick={() => cambiar(i, { estado: d.estado === 'no_aplica' ? 'faltante' : 'no_aplica', recibido: null })}>
+                        {d.estado === 'no_aplica' ? 'No aplica' : 'Si aplica'}
+                      </button>
+                    )}
+                    <button className="chk-mini" title="Nota para el cliente" onClick={() => setNotaAbierta(notaAbierta === i ? null : i)}><MessageCircle size={15} /></button>
+                    {d.id.startsWith('x') && <button className="chk-mini" title="Quitar" onClick={() => guardar(items.filter((_, j) => j !== i))}><Trash2 size={15} /></button>}
+                  </div>
+                </div>
+              ))}
+
+              <div className="adm-agregar">
+                <input placeholder="Agregar otro requisito…" value={nuevo} onChange={e => setNuevo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') agregar(); }} />
+                <button className="adm-btn sec" onClick={agregar} disabled={!nuevo.trim()}><Plus size={15} /> Agregar</button>
+              </div>
+
+              <p className="adm-mini" style={{ marginTop: 12 }}>
+                {estadoGuardado === 'guardando' && 'Guardando…'}
+                {estadoGuardado === 'ok' && <span style={{ color: '#388e3c' }}>✓ Guardado. El cliente ya lo ve en el portal.</span>}
+                {estadoGuardado === 'nuevo' && 'Lista nueva: se guarda en cuanto tache el primer requisito.'}
+                {estadoGuardado.startsWith('Error') && <span style={{ color: '#c62828' }}>{estadoGuardado}</span>}
+                {!estadoGuardado && proyecto.documentosActualizado && `Última actualización ${corta(proyecto.documentosActualizado.slice(0, 10))}${proyecto.documentosActualizadoPor ? ` por ${proyecto.documentosActualizadoPor}` : ''}`}
+              </p>
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="adm-section">
-        <h3><CheckCircle size={18} /> Completados en los últimos 30 días ({recientes.length})</h3>
-        <p className="adm-sub">{recientes.length ? `${Math.round((dentro / recientes.length) * 100)}% dentro de la meta · promedio ${promedio(recientes.map(p => p.ldf.dias))} días hábiles` : 'Sin datos en el período.'}</p>
-        <div className="table"><table>
-          <thead><tr><th>Radicado</th><th>Solicitante</th><th>Radicado el</th><th>LDF el</th><th>Días hábiles</th></tr></thead>
-          <tbody>
-            {recientes.map(p => (
-              <tr key={p.radicado}>
-                <td><b>{p.radicado}</b></td><td>{p.solicitante || '—'}</td>
-                <td>{corta(p.fechaRadicacion)}</td><td>{corta(p.ldf.fin)}</td>
-                <td><span className={`badge ${p.ldf.dias > config.metaLdfDias ? 'red' : 'green'}`}>{p.ldf.dias}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
-      </div>
+      <LdfTiempos proyectos={proyectos} config={config} />
     </>
+  );
+}
+
+function LdfTiempos({ proyectos, config }) {
+  const hace30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  const recientes = proyectos.filter(p => p.ldf?.fin && p.ldf.fin >= hace30).sort((a, b) => b.ldf.fin.localeCompare(a.ldf.fin));
+  const dentro = recientes.filter(p => p.ldf.dias <= config.metaLdfDias).length;
+  return (
+    <div className="adm-section">
+      <h3><CheckCircle size={18} /> Completados en los últimos 30 días ({recientes.length})</h3>
+      <p className="adm-sub">{recientes.length ? `${Math.round((dentro / recientes.length) * 100)}% dentro de la meta de ${config.metaLdfDias} días · promedio ${promedio(recientes.map(p => p.ldf.dias))} días hábiles` : 'Sin datos en el período.'}</p>
+      <div className="table"><table>
+        <thead><tr><th>Radicado</th><th>Solicitante</th><th>Radicado el</th><th>LDF el</th><th>Días hábiles</th></tr></thead>
+        <tbody>
+          {recientes.map(p => (
+            <tr key={p.radicado}>
+              <td><b>{p.radicado}</b></td><td>{p.solicitante || '—'}</td>
+              <td>{corta(p.fechaRadicacion)}</td><td>{corta(p.ldf.fin)}</td>
+              <td><span className={`badge ${p.ldf.dias > config.metaLdfDias ? 'red' : 'green'}`}>{p.ldf.dias}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    </div>
   );
 }
 
@@ -357,110 +551,7 @@ function Vencimientos({ datos }) {
 }
 
 // ============================================
-// 4. DOCUMENTOS
-// ============================================
-
-function Documentos({ datos, api, onGuardado }) {
-  const [busqueda, setBusqueda] = useState('');
-  const [soloPendientes, setSoloPendientes] = useState(false);
-  const [seleccion, setSeleccion] = useState(null);
-  const [items, setItems] = useState([]);
-  const [delCatalogo, setDelCatalogo] = useState('');
-  const [personalizado, setPersonalizado] = useState('');
-  const [guardando, setGuardando] = useState(false);
-  const [mensaje, setMensaje] = useState('');
-
-  const activos = datos.proyectos.filter(p => !['EXPEDIDO', 'NEGADO', 'DESISTIDO'].includes(p.estado));
-  const lista = activos
-    .filter(p => !soloPendientes || p.documentosFaltantes > 0)
-    .filter(p => !busqueda || `${p.radicado} ${p.solicitante}`.toLowerCase().includes(busqueda.toLowerCase()))
-    .slice(0, 200);
-  const proyecto = datos.proyectos.find(p => p.radicado === seleccion);
-
-  const elegir = (p) => { setSeleccion(p.radicado); setItems(p.documentos.map(d => ({ ...d }))); setMensaje(''); };
-  const cambiar = (i, cambios) => setItems(it => it.map((d, j) => (j === i ? { ...d, ...cambios } : d)));
-  const hoy = datos.hoy;
-  const agregar = (nombre) => {
-    const n = nombre.trim();
-    if (!n || items.some(d => d.nombre.toLowerCase() === n.toLowerCase())) return;
-    setItems(it => [...it, { id: `d${Date.now()}`, nombre: n, estado: 'faltante', nota: '', solicitado: hoy }]);
-  };
-
-  const guardar = async () => {
-    setGuardando(true); setMensaje('');
-    try {
-      const { registro } = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'documentos', radicado: seleccion, items }) });
-      setItems(registro.items);
-      onGuardado(seleccion.toUpperCase().replace(/\s+/g, ''), registro);
-      setMensaje('Guardado. El cliente ya lo ve en el portal.');
-    } catch (e) { setMensaje(`Error: ${e.message}`); }
-    finally { setGuardando(false); }
-  };
-
-  return (
-    <div className="adm-grid2">
-      <div className="adm-section">
-        <h3><Search size={18} /> Proyectos</h3>
-        <input className="search-input" style={{ width: '100%', marginBottom: 10 }} placeholder="Buscar radicado o solicitante" value={busqueda} onChange={e => setBusqueda(e.target.value)} />
-        <label className="adm-mini" style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>
-          <input type="checkbox" checked={soloPendientes} onChange={e => setSoloPendientes(e.target.checked)} /> Solo con documentos pendientes
-        </label>
-        <div className="adm-lista-rad">
-          {lista.map(p => (
-            <div key={p.radicado} className={`adm-rad ${seleccion === p.radicado ? 'active' : ''}`} onClick={() => elegir(p)}>
-              <b>{p.radicado}</b> {p.documentosFaltantes > 0 && <span className="badge orange" style={{ float: 'right' }}>{p.documentosFaltantes}</span>}
-              <small>{p.solicitante || 'Sin nombre'} · {p.estadoLabel}</small>
-            </div>
-          ))}
-          {lista.length === 0 && <div className="adm-rad"><small>Sin resultados</small></div>}
-        </div>
-      </div>
-
-      <div className="adm-section">
-        {!proyecto && <p className="adm-sub" style={{ margin: 0 }}>Elija un proyecto para registrar los documentos que le faltan. El cliente los verá en el portal de consulta.</p>}
-        {proyecto && (
-          <>
-            <h3><FileText size={18} /> {proyecto.radicado} — {proyecto.solicitante || 'Sin nombre'}</h3>
-            <p className="adm-sub">{proyecto.estadoLabel} · radicado el {corta(proyecto.fechaRadicacion)}{proyecto.documentosActualizado ? ` · última actualización ${corta(proyecto.documentosActualizado.slice(0, 10))}` : ''}</p>
-
-            {items.length === 0 && <p className="adm-mini" style={{ padding: '10px 0' }}>Sin documentos registrados.</p>}
-            {items.map((d, i) => (
-              <div key={d.id} className="adm-doc">
-                <button className={`adm-check ${d.estado === 'recibido' ? 'on' : ''}`} title={d.estado === 'recibido' ? 'Recibido' : 'Marcar como recibido'}
-                  onClick={() => cambiar(i, { estado: d.estado === 'recibido' ? 'faltante' : 'recibido', recibido: d.estado === 'recibido' ? null : hoy })}>
-                  {d.estado === 'recibido' && <CheckCircle size={16} />}
-                </button>
-                <div className={`nombre ${d.estado === 'recibido' ? 'ok' : ''}`}>{d.nombre}{d.estado === 'recibido' && d.recibido && <div className="adm-mini">recibido {corta(d.recibido)}</div>}</div>
-                <input className="nota" type="text" placeholder="Nota para el cliente (opcional)" value={d.nota || ''} onChange={e => cambiar(i, { nota: e.target.value })} />
-                <button className="adm-icon-btn" onClick={() => setItems(it => it.filter((_, j) => j !== i))} title="Quitar"><Trash2 size={14} /></button>
-              </div>
-            ))}
-
-            <div className="adm-agregar">
-              <select value={delCatalogo} onChange={e => setDelCatalogo(e.target.value)}>
-                <option value="">Agregar del listado de requisitos…</option>
-                {datos.catalogo.filter(c => !items.some(d => d.nombre === c)).map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-              <button className="adm-btn sec" onClick={() => { agregar(delCatalogo); setDelCatalogo(''); }} disabled={!delCatalogo}><Plus size={15} /> Agregar</button>
-            </div>
-            <div className="adm-agregar">
-              <input placeholder="Otro documento…" value={personalizado} onChange={e => setPersonalizado(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { agregar(personalizado); setPersonalizado(''); } }} />
-              <button className="adm-btn sec" onClick={() => { agregar(personalizado); setPersonalizado(''); }} disabled={!personalizado.trim()}><Plus size={15} /> Agregar</button>
-            </div>
-
-            <div style={{ marginTop: 18, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button className="adm-btn" onClick={guardar} disabled={guardando}><Save size={15} /> {guardando ? 'Guardando…' : 'Guardar'}</button>
-              {mensaje && <span className="adm-mini" style={{ color: mensaje.startsWith('Error') ? '#c62828' : '#388e3c' }}>{mensaje}</span>}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ============================================
-// 5. RECORDATORIOS
+// 4. RECORDATORIOS
 // ============================================
 
 const RESULTADOS = { enviado: ['green', 'Enviado'], simulado: ['blue', 'Simulado'], sin_correo: ['orange', 'Sin correo'], error: ['red', 'Error'] };

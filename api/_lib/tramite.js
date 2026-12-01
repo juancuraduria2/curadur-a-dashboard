@@ -32,31 +32,89 @@ export async function leerConfig() {
   };
 }
 
-// ---------- Catálogo de documentos ----------
-// Basado en los requisitos generales del Decreto 1077 de 2015 y la
-// Resolución 1025 de 2021 (Formulario Único Nacional). Se pueden agregar
-// documentos personalizados por radicado.
+// ---------- Requisitos de legal y debida forma ----------
+// Listas de chequeo basadas en el Decreto 1077 de 2015 (arts. 2.2.6.1.2.1.7 y
+// siguientes) y la Resolución 1025 de 2021 (Formulario Único Nacional).
+// "condicional: true" = requisito que solo aplica en ciertos casos; la persona
+// de legal y debida forma lo puede marcar como "No aplica".
+// Los id son fijos para poder cambiar de plantilla sin perder lo ya marcado.
 
-export const CATALOGO_DOCUMENTOS = [
-  'Formulario Único Nacional diligenciado y firmado',
-  'Certificado de tradición y libertad (no mayor a un mes)',
-  'Documento de identidad del solicitante',
-  'Certificado de existencia y representación legal',
-  'Poder especial debidamente otorgado',
-  'Recibo de pago del impuesto predial',
-  'Relación de direcciones de predios colindantes',
-  'Fotografía de la valla instalada',
-  'Planos arquitectónicos firmados',
-  'Planos estructurales firmados',
-  'Memorias de cálculo estructural',
-  'Estudio geotécnico y de suelos',
-  'Matrículas profesionales y certificados de vigencia',
-  'Certificaciones de experiencia de los profesionales',
-  'Peritaje técnico (reconocimiento de edificación)',
-  'Disponibilidad de servicios públicos',
-  'Levantamiento topográfico',
-  'Autorización de la copropiedad / propiedad horizontal'
+const R = (id, nombre, condicional = false) => ({ id, nombre, condicional });
+
+const GENERALES = [
+  R('fun', 'Formulario Único Nacional diligenciado y firmado'),
+  R('ctl', 'Certificado de tradición y libertad (máx. 1 mes)'),
+  R('ced', 'Cédula del solicitante o certificado de existencia y representación legal (máx. 1 mes)'),
+  R('pod', 'Poder especial, si actúa mediante apoderado', true),
+  R('pre', 'Recibo del impuesto predial'),
+  R('col', 'Relación de direcciones de los predios colindantes'),
+  R('val', 'Fotografía de la valla instalada (5 días hábiles después de radicar)')
 ];
+
+const PROFESIONALES = [
+  R('mat', 'Matrículas profesionales y certificados de vigencia de los profesionales'),
+  R('exp', 'Certificaciones de experiencia de los profesionales')
+];
+
+export const PLANTILLAS = {
+  edificacion: {
+    nombre: 'Edificación (obra nueva, ampliación, modificación, adecuación, demolición)',
+    items: [
+      ...GENERALES,
+      R('arq', 'Planos arquitectónicos firmados'),
+      R('est', 'Planos estructurales y memorias de cálculo firmados'),
+      R('geo', 'Estudio geotécnico y de suelos'),
+      R('nes', 'Memorias de diseño de elementos no estructurales'),
+      ...PROFESIONALES,
+      R('rei', 'Revisión estructural independiente, si aplica', true),
+      R('cop', 'Autorización de la copropiedad (propiedad horizontal), si aplica', true)
+    ]
+  },
+  reconocimiento: {
+    nombre: 'Reconocimiento de edificación',
+    items: [
+      ...GENERALES,
+      R('lev', 'Levantamiento arquitectónico de la construcción firmado'),
+      R('per', 'Peritaje técnico estructural firmado'),
+      R('ant', 'Declaración de la antigüedad de la construcción'),
+      ...PROFESIONALES,
+      R('cop', 'Autorización de la copropiedad (propiedad horizontal), si aplica', true)
+    ]
+  },
+  urbanizacion: {
+    nombre: 'Urbanización / parcelación',
+    items: [
+      ...GENERALES,
+      R('top', 'Plano topográfico del predio'),
+      R('urb', 'Planos del proyecto urbanístico firmados'),
+      R('ser', 'Certificación de disponibilidad de servicios públicos'),
+      R('geo', 'Estudio geotécnico y de suelos'),
+      ...PROFESIONALES
+    ]
+  },
+  subdivision: {
+    nombre: 'Subdivisión / loteo',
+    items: [
+      ...GENERALES.filter(r => r.id !== 'val'),
+      R('sub', 'Plano de subdivisión o loteo firmado'),
+      R('top', 'Plano topográfico, si aplica', true),
+      ...PROFESIONALES.slice(0, 1)
+    ]
+  }
+};
+
+export function plantillaSugerida(modalidad) {
+  const m = String(modalidad || '').toUpperCase();
+  if (m.includes('RECONOC')) return 'reconocimiento';
+  if (m.includes('URBANIZ') || m.includes('PARCEL')) return 'urbanizacion';
+  if (m.includes('SUBDIV') || m.includes('LOTEO')) return 'subdivision';
+  return 'edificacion';
+}
+
+// Listado plano para agregar requisitos sueltos
+export const CATALOGO_DOCUMENTOS = [...new Map(
+  Object.values(PLANTILLAS).flatMap(p => p.items).map(r => [r.nombre, r.nombre])
+).values()];
 
 export const claveDocs = (radicado) => `adm:docs:${normalizarRadicado(radicado)}`;
 export const CLAVE_DOCS_INDICE = 'adm:docs:indice';
@@ -191,9 +249,17 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
 
 // ---------- Resumen completo de un proyecto ----------
 
+export function resumenChecklist(items = []) {
+  const aplicables = items.filter(d => d.estado !== 'no_aplica');
+  const listos = aplicables.filter(d => d.estado === 'recibido').length;
+  return { total: aplicables.length, listos, faltan: aplicables.length - listos };
+}
+
 export function resumenProyecto(p, { config, columnasDisponibles, documentos, hoy }) {
   const estado = estadoDe(p);
   const docs = documentos || { items: [] };
+  const items = docs.items || [];
+  const checklist = resumenChecklist(items);
   return {
     radicado: String(p.radicado).trim(),
     solicitante: String(p.solicitante || '').trim(),
@@ -208,9 +274,13 @@ export function resumenProyecto(p, { config, columnasDisponibles, documentos, ho
     fechaLegal: fechaExcel(p.fechaLegal),
     ldf: infoLdf(p, config, hoy),
     vencimientos: vencimientosDe(p, config, columnasDisponibles, hoy),
-    documentos: docs.items || [],
-    documentosFaltantes: (docs.items || []).filter(d => d.estado !== 'recibido').length,
-    documentosActualizado: docs.actualizado || null
+    plantilla: docs.plantilla || null,
+    plantillaSugerida: plantillaSugerida(p.modalidad),
+    documentos: items,
+    checklist,
+    documentosFaltantes: checklist.faltan,
+    documentosActualizado: docs.actualizado || null,
+    documentosActualizadoPor: docs.actualizadoPor || null
   };
 }
 

@@ -27,6 +27,13 @@ const USUARIOS = {
     rol: 'control'
   },
 
+  // Legal y debida forma - módulo Administrativo (lista de requisitos)
+  'johana': {
+    passwordEnv: 'PASSWORD_JOHANA',
+    nombre: 'Johana',
+    rol: 'legal'
+  },
+
   // Técnicos - solo pueden ver su propia vista personal
   'adriana': {
     passwordEnv: 'PASSWORD_ADRIANA',

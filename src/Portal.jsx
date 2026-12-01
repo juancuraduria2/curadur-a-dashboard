@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, FileText, Clock, CheckCircle, AlertTriangle, Calendar, ArrowLeft, Building2 } from 'lucide-react';
+import { Search, FileText, Clock, CheckCircle, Calendar, ArrowLeft, Building2 } from 'lucide-react';
 
 // ============================================
 // PORTAL DEL CLIENTE — /consulta
@@ -61,6 +61,15 @@ const STYLES_PORTAL = `
 .portal-doc { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
 .portal-doc:last-child { border-bottom: none; }
 .portal-doc small { display: block; color: #78909c; margin-top: 2px; }
+.portal-barra { height: 6px; background: #eceff1; border-radius: 3px; overflow: hidden; margin: 8px 0 6px; }
+.portal-barra div { height: 100%; background: #388e3c; }
+.portal-req { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
+.portal-req:last-child { border-bottom: none; }
+.portal-req .caja { width: 24px; height: 24px; flex-shrink: 0; border: 1.5px solid #607d8b; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #fff; }
+.portal-req.ok .caja { background: #388e3c; border-color: #388e3c; }
+.portal-req.ok .nombre { text-decoration: line-through; color: #90a4ae; }
+.portal-req small { display: block; font-size: 12px; color: #90a4ae; margin-top: 2px; }
+.portal-req small.nota { color: #e65100; }
 .portal-ldf { display: flex; align-items: center; gap: 16px; }
 .portal-ldf .num { font-size: 36px; font-weight: 700; color: #c62828; line-height: 1; }
 .portal-ldf .num.ok { color: #388e3c; }
@@ -183,18 +192,28 @@ export default function Portal() {
             </div>
 
             <div className="portal-card">
-              <h3><FileText size={18} /> Documentos pendientes</h3>
-              {p.documentosFaltantes.length === 0 ? (
-                <p className="portal-muted" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <CheckCircle size={18} color="#388e3c" /> No hay documentos pendientes registrados.
-                </p>
+              <h3><FileText size={18} /> Requisitos de legal y debida forma</h3>
+              {p.requisitos.length === 0 ? (
+                <p className="portal-muted">La Curaduría aún no ha publicado la lista de requisitos de su proyecto.</p>
               ) : (
-                p.documentosFaltantes.map((d, i) => (
-                  <div key={i} className="portal-doc">
-                    <AlertTriangle size={18} color="#f57c00" style={{ flexShrink: 0 }} />
-                    <div>{d.nombre}{d.nota && <small>{d.nota}</small>}</div>
-                  </div>
-                ))
+                <>
+                  <p className="portal-muted" style={{ marginBottom: 6 }}>
+                    {p.checklist.faltan === 0
+                      ? 'Usted aportó todos los requisitos.'
+                      : <>Ha aportado <b>{p.checklist.listos} de {p.checklist.total}</b>. Los que aparecen sin tachar son los que faltan.</>}
+                  </p>
+                  <div className="portal-barra"><div style={{ width: `${p.checklist.total ? (p.checklist.listos / p.checklist.total) * 100 : 0}%` }} /></div>
+                  {p.requisitos.map((d, i) => (
+                    <div key={i} className={`portal-req ${d.aportado ? 'ok' : ''}`}>
+                      <span className="caja">{d.aportado && <CheckCircle size={16} />}</span>
+                      <div>
+                        <span className="nombre">{d.nombre}</span>
+                        {d.aportado && d.fecha && <small>Aportado el {fechaLarga(d.fecha)}</small>}
+                        {!d.aportado && d.nota && <small className="nota">{d.nota}</small>}
+                      </div>
+                    </div>
+                  ))}
+                </>
               )}
             </div>
 

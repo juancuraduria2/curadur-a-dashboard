@@ -3,7 +3,7 @@ import { leerProyectos } from './_lib/excel.js';
 import { redis, guardarJSON } from './_lib/redis.js';
 import { hoyBogota, habilesEntre } from './_lib/fechas.js';
 import {
-  CATALOGO_DOCUMENTOS, CLAVE_CONFIG, CLAVE_DOCS_INDICE, CONFIG_POR_DEFECTO,
+  CATALOGO_DOCUMENTOS, PLANTILLAS, CLAVE_CONFIG, CLAVE_DOCS_INDICE, CONFIG_POR_DEFECTO,
   claveDocs, columnasDisponiblesDe, leerConfig, leerDocumentos,
   normalizarRadicado, resumenProyecto, ESTADOS_FINALES, estadoDe
 } from './_lib/tramite.js';
@@ -12,7 +12,7 @@ import { fechaExcel } from './_lib/fechas.js';
 // ============================================
 // MÓDULO ADMINISTRATIVO — API
 // ============================================
-// Acceso: admins y control de términos.
+// Acceso: admins, control de términos y legal y debida forma.
 //
 // GET  /api/administrativo           → proyectos con LDF, vencimientos y documentos + configuración
 // GET  /api/administrativo?log=1     → últimos recordatorios enviados o simulados
@@ -20,7 +20,7 @@ import { fechaExcel } from './_lib/fechas.js';
 // POST /api/administrativo { accion: 'config', config }               → guarda la configuración (solo admin)
 
 const CLAVE_LOG = 'adm:recordatorios:log';
-const ESTADOS_DOC = ['faltante', 'recibido'];
+const ESTADOS_DOC = ['faltante', 'recibido', 'no_aplica'];
 const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const fechaOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
 
@@ -31,6 +31,7 @@ function limpiarItems(items) {
     nombre: txt(d?.nombre, 160),
     estado: ESTADOS_DOC.includes(d?.estado) ? d.estado : 'faltante',
     nota: txt(d?.nota, 300),
+    condicional: Boolean(d?.condicional),
     solicitado: fechaOk(d?.solicitado),
     recibido: d?.estado === 'recibido' ? (fechaOk(d?.recibido) || hoyBogota()) : null
   })).filter(d => d.nombre);
@@ -97,6 +98,7 @@ export default async (req, res) => {
         hoy,
         config,
         catalogo: CATALOGO_DOCUMENTOS,
+        plantillas: PLANTILLAS,
         proyectos,
         columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
         columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
@@ -113,6 +115,7 @@ export default async (req, res) => {
         const radicado = normalizarRadicado(body.radicado);
         if (!radicado || radicado.length > 40) return res.status(400).json({ success: false, error: 'Radicado inválido' });
         const registro = {
+          plantilla: Object.keys(PLANTILLAS).includes(body.plantilla) ? body.plantilla : null,
           items: limpiarItems(body.items),
           actualizado: new Date().toISOString(),
           actualizadoPor: auth.usuario.nombre || auth.usuario.username

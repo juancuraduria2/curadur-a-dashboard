@@ -48,9 +48,12 @@ function limpiarConfig(c = {}) {
   const entero = (v, min, max, def) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : def; };
   const copia = txt(c.copiaA, 120);
   return {
-    metaLdfDias: entero(c.metaLdfDias, 1, 30, d.metaLdfDias),
+    plazoLdfDias: entero(c.plazoLdfDias, 1, 60, d.plazoLdfDias),
     diasValla: entero(c.diasValla, 1, 30, d.diasValla),
+    diasActa: entero(c.diasActa, 1, 60, d.diasActa),
+    diasAmpliacionActa: entero(c.diasAmpliacionActa, 0, 30, d.diasAmpliacionActa),
     avisos: {
+      ldf: listaDias(c.avisos?.ldf, d.avisos.ldf),
       valla: listaDias(c.avisos?.valla, d.avisos.valla),
       pagos: listaDias(c.avisos?.pagos, d.avisos.pagos),
       acta: listaDias(c.avisos?.acta, d.avisos.acta)

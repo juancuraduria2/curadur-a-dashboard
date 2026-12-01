@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Cell } from 'recharts';
 import { Clock, AlertTriangle, FileText, Bell, Settings, RefreshCw, Save, Plus, Trash2, CheckCircle, Mail, MessageCircle, Link2, Send, Search, ClipboardList } from 'lucide-react';
 
 // ============================================
@@ -19,9 +18,8 @@ import { Clock, AlertTriangle, FileText, Bell, Settings, RefreshCw, Save, Plus, 
 export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'control', 'legal'].includes(usuario.rol);
 
 const PORTAL_URL = `${typeof window !== 'undefined' ? window.location.origin : ''}/consulta`;
-const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const corta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
-const TIPOS = { valla: 'Valla', pagos: 'Pagos', acta: 'Respuesta al acta' };
+const TIPOS = { ldf: 'Requisitos LDF', valla: 'Valla', acta: 'Respuesta al acta', pagos: 'Pagos' };
 
 const textoDias = (d) => (d < 0 ? `Vencido (${-d} d)` : d === 0 ? 'Hoy' : `${d} d hábiles`);
 const badgeDias = (d) => (d < 0 ? 'red' : d <= 2 ? 'red' : d <= 5 ? 'orange' : 'green');
@@ -195,46 +193,26 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
 
 function promedio(arr) { return arr.length ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null; }
 
-function seriePorMes(proyectos, meta) {
-  const hoy = new Date();
-  const meses = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
-    meses.push({ clave: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, mes: `${MESES_CORTOS[d.getMonth()]} ${String(d.getFullYear()).slice(2)}` });
-  }
-  return meses.map(m => {
-    const dias = proyectos.filter(p => p.ldf?.fin && p.ldf.fin.slice(0, 7) === m.clave).map(p => p.ldf.dias);
-    const prom = promedio(dias);
-    return { mes: m.mes, promedio: prom ?? 0, cantidad: dias.length, fuera: prom !== null && prom > meta };
-  });
-}
-
 function Resumen({ datos, irA }) {
   const { proyectos, config } = datos;
-  const enLdf = proyectos.filter(p => p.ldf?.enCurso);
-  const fueraMeta = enLdf.filter(p => p.ldf.dias > config.metaLdfDias);
+  const enLdf = proyectos.filter(p => p.ldf?.enCurso && !p.ldf.revisar);
+  const porVencerLdf = enLdf.filter(p => p.ldf.restantes >= 0 && p.ldf.restantes <= 5);
   const venc = proyectos.flatMap(p => p.vencimientos.map(v => ({ ...v, p })));
-  const proximos = venc.filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5);
+  const proximos = venc.filter(v => v.diasRestantes >= 0 && v.diasRestantes <= 5).sort((a, b) => a.diasRestantes - b.diasRestantes);
   const vencidos = venc.filter(v => v.diasRestantes < 0);
   const sinContacto = [...new Set(venc.filter(v => !v.p.correo && !v.p.telefono).map(v => v.p.radicado))];
   const conDocs = proyectos.filter(p => p.documentosFaltantes > 0);
-  const serie = seriePorMes(proyectos, config.metaLdfDias);
-  const recientes = proyectos.filter(p => p.ldf?.fin && serie.length).map(p => p.ldf.dias);
 
   return (
     <>
       <div className="stats-grid">
         <div className="stat-card warning" style={{ cursor: 'pointer' }} onClick={() => irA('ldf')}>
-          <h3>En legal y debida forma</h3><div className="value">{enLdf.length}</div>
-          <p className="adm-mini">{fueraMeta.length} pasados de la meta ({config.metaLdfDias} d)</p>
-        </div>
-        <div className="stat-card info">
-          <h3>Promedio LDF (último año)</h3><div className="value">{promedio(recientes) ?? '—'}</div>
-          <p className="adm-mini">días hábiles de radicación a LDF</p>
+          <h3>Esperando legal y debida forma</h3><div className="value">{enLdf.length}</div>
+          <p className="adm-mini">{porVencerLdf.length} con 5 días o menos de los {config.plazoLdfDias}</p>
         </div>
         <div className="stat-card gold" style={{ cursor: 'pointer' }} onClick={() => irA('vencimientos')}>
           <h3>Vencen en 5 días</h3><div className="value">{proximos.length}</div>
-          <p className="adm-mini">valla, pagos y actas</p>
+          <p className="adm-mini">requisitos, valla, actas y pagos</p>
         </div>
         <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => irA('vencimientos')}>
           <h3>Plazos vencidos</h3><div className="value">{vencidos.length}</div>
@@ -242,24 +220,24 @@ function Resumen({ datos, irA }) {
         </div>
         <div className="stat-card gray" style={{ cursor: 'pointer' }} onClick={() => irA('ldf')}>
           <h3>Con requisitos pendientes</h3><div className="value">{conDocs.length}</div>
-          <p className="adm-mini">proyectos con lista abierta</p>
+          <p className="adm-mini">según la lista de Johana</p>
         </div>
       </div>
 
-      <div className="chart-card" style={{ marginBottom: 20 }}>
-        <h3>Días hábiles promedio de radicación a legal y debida forma (por mes en que se completó)</h3>
-        <ResponsiveContainer width="100%" height={280}>
-          <BarChart data={serie}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="mes" />
-            <YAxis allowDecimals={false} />
-            <Tooltip formatter={(v, n, it) => [`${v} días (${it.payload.cantidad} proyectos)`, 'Promedio']} />
-            <ReferenceLine y={config.metaLdfDias} stroke="#388e3c" strokeDasharray="6 4" label={{ value: `Meta ${config.metaLdfDias}`, position: 'right', fill: '#388e3c', fontSize: 12 }} />
-            <Bar dataKey="promedio" radius={[6, 6, 0, 0]}>
-              {serie.map((s, i) => <Cell key={i} fill={s.fuera ? '#c62828' : '#1976d2'} />)}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+      <div className="adm-section">
+        <h3><AlertTriangle size={18} /> Vencen en los próximos 5 días hábiles</h3>
+        <div className="table"><table>
+          <thead><tr><th>Radicado</th><th>Solicitante</th><th>Plazo</th><th>Fecha límite</th><th>Faltan</th></tr></thead>
+          <tbody>
+            {proximos.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: '#888' }}>Nada vence en los próximos 5 días hábiles.</td></tr>}
+            {proximos.slice(0, 15).map((v, i) => (
+              <tr key={i}>
+                <td><b>{v.p.radicado}</b></td><td>{v.p.solicitante || '—'}</td><td>{TIPOS[v.tipo]}{v.ampliacion ? ' (con ampliación)' : ''}</td>
+                <td>{corta(v.limite)}</td><td><span className={`badge ${badgeDias(v.diasRestantes)}`}>{textoDias(v.diasRestantes)}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
       </div>
     </>
   );
@@ -315,7 +293,7 @@ function Ldf({ datos, api, onGuardado }) {
   const lista = activos
     .filter(p => filtro === 'todos' ? true : filtro === 'faltan' ? p.checklist.faltan > 0 : p.ldf?.enCurso)
     .filter(p => !busqueda || `${p.radicado} ${p.solicitante}`.toLowerCase().includes(busqueda.toLowerCase()))
-    .sort((a, b) => (b.ldf?.enCurso ? b.ldf.dias : -1) - (a.ldf?.enCurso ? a.ldf.dias : -1))
+    .sort((a, b) => (b.ldf?.enCurso && !b.ldf.revisar ? b.ldf.dias : -1) - (a.ldf?.enCurso && !a.ldf.revisar ? a.ldf.dias : -1))
     .slice(0, 300);
   const proyecto = proyectos.find(p => p.radicado === seleccion);
 
@@ -381,7 +359,7 @@ function Ldf({ datos, api, onGuardado }) {
               <div key={p.radicado} className={`adm-rad ${seleccion === p.radicado ? 'active' : ''}`} onClick={() => elegir(p)}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <b>{p.radicado}</b>
-                  {p.ldf?.enCurso && <span className={`badge ${badgeSemaforo[p.ldf.semaforo]}`}>{p.ldf.dias} d</span>}
+                  {p.ldf?.enCurso && <span className={`badge ${p.ldf.revisar ? 'gray' : badgeSemaforo[p.ldf.semaforo]}`} title={p.ldf.revisar ? 'Revisar fechas en el Excel' : `Día ${p.ldf.dias} de ${p.ldf.plazo}`}>{p.ldf.revisar ? 'revisar' : `${p.ldf.dias}/${p.ldf.plazo} d`}</span>}
                 </div>
                 <small>{p.solicitante || 'Sin nombre'}</small>
                 <small>{p.checklist.total ? `${p.checklist.listos} de ${p.checklist.total} aportados` : 'Lista sin iniciar'} · {p.estadoLabel}</small>
@@ -404,7 +382,8 @@ function Ldf({ datos, api, onGuardado }) {
                 <div>
                   <h3 style={{ marginBottom: 4 }}><ClipboardList size={18} /> {proyecto.radicado}</h3>
                   <p className="adm-mini">{proyecto.solicitante || 'Sin nombre'} · radicado el {corta(proyecto.fechaRadicacion)}
-                    {proyecto.ldf?.enCurso && <> · <b>{proyecto.ldf.dias} días hábiles</b> esperando LDF</>}
+                    {proyecto.ldf?.enCurso && !proyecto.ldf.revisar && <> · <b>día {proyecto.ldf.dias} de {proyecto.ldf.plazo}</b> para completar requisitos (vence {corta(proyecto.ldf.limite)})</>}
+                    {proyecto.ldf?.revisar && <> · <b>revisar fechas en el Excel</b></>}
                     {proyecto.ldf?.fin && <> · LDF el {corta(proyecto.ldf.fin)}</>}
                   </p>
                 </div>
@@ -473,12 +452,12 @@ function Ldf({ datos, api, onGuardado }) {
 
 function LdfTiempos({ proyectos, config }) {
   const hace30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-  const recientes = proyectos.filter(p => p.ldf?.fin && p.ldf.fin >= hace30).sort((a, b) => b.ldf.fin.localeCompare(a.ldf.fin));
-  const dentro = recientes.filter(p => p.ldf.dias <= config.metaLdfDias).length;
+  const recientes = proyectos.filter(p => p.ldf?.fin && p.ldf.fin >= hace30 && !p.ldf.revisar).sort((a, b) => b.ldf.fin.localeCompare(a.ldf.fin));
+  const dentro = recientes.filter(p => p.ldf.dias <= config.plazoLdfDias).length;
   return (
     <div className="adm-section">
-      <h3><CheckCircle size={18} /> Completados en los últimos 30 días ({recientes.length})</h3>
-      <p className="adm-sub">{recientes.length ? `${Math.round((dentro / recientes.length) * 100)}% dentro de la meta de ${config.metaLdfDias} días · promedio ${promedio(recientes.map(p => p.ldf.dias))} días hábiles` : 'Sin datos en el período.'}</p>
+      <h3><CheckCircle size={18} /> Radicados en legal y debida forma en los últimos 30 días ({recientes.length})</h3>
+      <p className="adm-sub">{recientes.length ? `${dentro} de ${recientes.length} completaron requisitos dentro de los ${config.plazoLdfDias} días hábiles` : 'Sin datos en el período.'}</p>
       <div className="table"><table>
         <thead><tr><th>Radicado</th><th>Solicitante</th><th>Radicado el</th><th>LDF el</th><th>Días hábiles</th></tr></thead>
         <tbody>
@@ -486,7 +465,7 @@ function LdfTiempos({ proyectos, config }) {
             <tr key={p.radicado}>
               <td><b>{p.radicado}</b></td><td>{p.solicitante || '—'}</td>
               <td>{corta(p.fechaRadicacion)}</td><td>{corta(p.ldf.fin)}</td>
-              <td><span className={`badge ${p.ldf.dias > config.metaLdfDias ? 'red' : 'green'}`}>{p.ldf.dias}</span></td>
+              <td><span className={`badge ${p.ldf.dias > config.plazoLdfDias ? 'red' : 'green'}`}>{p.ldf.dias}</span></td>
             </tr>
           ))}
         </tbody>
@@ -514,7 +493,7 @@ function Vencimientos({ datos }) {
       <h3><AlertTriangle size={18} /> Plazos a cargo de los clientes</h3>
       <p className="adm-sub">Los días son hábiles. Los recordatorios por correo salen solos; desde aquí puede escribirle al cliente por WhatsApp.</p>
       <div className="adm-filtros">
-        {[['todos', 'Todos'], ['valla', 'Valla'], ['pagos', 'Pagos'], ['acta', 'Respuesta al acta']].map(([id, n]) => (
+        {[['todos', 'Todos'], ['ldf', 'Requisitos LDF'], ['valla', 'Valla'], ['acta', 'Respuesta al acta'], ['pagos', 'Pagos']].map(([id, n]) => (
           <button key={id} className={`adm-chip ${tipo === id ? 'active' : ''}`} onClick={() => setTipo(id)}>{n}</button>
         ))}
         <span style={{ width: 16 }} />
@@ -533,7 +512,7 @@ function Vencimientos({ datos }) {
               <tr key={`${v.p.radicado}-${v.tipo}-${i}`}>
                 <td><b>{v.p.radicado}</b><div className="adm-mini">{v.p.estadoLabel}</div></td>
                 <td>{v.p.solicitante || '—'}</td>
-                <td>{TIPOS[v.tipo]}</td>
+                <td>{TIPOS[v.tipo]}{v.ampliacion ? <div className="adm-mini">con ampliación</div> : null}</td>
                 <td>{corta(v.limite)}</td>
                 <td><span className={`badge ${badgeDias(v.diasRestantes)}`}>{textoDias(v.diasRestantes)}</span></td>
                 <td className="adm-mini">{v.p.correo || <span style={{ color: '#c62828' }}>sin correo</span>}<br />{v.p.telefono || ''}</td>
@@ -583,7 +562,7 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
     try {
       const { config } = await api('/api/administrativo', {
         method: 'POST',
-        body: JSON.stringify({ accion: 'config', config: { ...form, avisos: { valla: aLista(form.avisosTexto.valla), pagos: aLista(form.avisosTexto.pagos), acta: aLista(form.avisosTexto.acta) } } })
+        body: JSON.stringify({ accion: 'config', config: { ...form, avisos: Object.fromEntries(['ldf', 'valla', 'acta', 'pagos'].map(t => [t, aLista(form.avisosTexto[t])])) } })
       });
       onConfig(config);
       setForm({ ...config, avisosTexto: Object.fromEntries(Object.entries(config.avisos).map(([k, v]) => [k, v.join(', ')])) });
@@ -623,13 +602,15 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
       <div className="adm-section">
         <h3><Settings size={18} /> Configuración {!esAdmin && <span className="adm-mini">(solo lectura)</span>}</h3>
         <div className="adm-form">
-          <label>Meta de legal y debida forma (días hábiles)
-            <input type="number" min={1} max={30} value={form.metaLdfDias} disabled={!esAdmin} onChange={e => setForm({ ...form, metaLdfDias: Number(e.target.value) })} />
-          </label>
-          <label>Plazo para la valla si el Excel no trae fecha límite (días hábiles)
-            <input type="number" min={1} max={30} value={form.diasValla} disabled={!esAdmin} onChange={e => setForm({ ...form, diasValla: Number(e.target.value) })} />
-          </label>
-          {['valla', 'pagos', 'acta'].map(t => (
+          {[['plazoLdfDias', 'Plazo para completar requisitos de LDF (días hábiles desde la radicación)'],
+            ['diasValla', 'Plazo para la foto de la valla (días hábiles desde LDF)'],
+            ['diasActa', 'Plazo para responder el acta (días hábiles)'],
+            ['diasAmpliacionActa', 'Ampliación del acta si la solicitan (días hábiles)']].map(([k, t]) => (
+            <label key={k}>{t}
+              <input type="number" min={0} max={60} value={form[k]} disabled={!esAdmin} onChange={e => setForm({ ...form, [k]: Number(e.target.value) })} />
+            </label>
+          ))}
+          {['ldf', 'valla', 'acta', 'pagos'].map(t => (
             <label key={t}>Avisar {TIPOS[t].toLowerCase()} a los (días hábiles antes)
               <input type="text" value={form.avisosTexto[t]} disabled={!esAdmin} onChange={e => setForm({ ...form, avisosTexto: { ...form.avisosTexto, [t]: e.target.value } })} placeholder="10, 5, 2, 0" />
             </label>

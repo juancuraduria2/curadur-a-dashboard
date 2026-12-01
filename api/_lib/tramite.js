@@ -12,9 +12,12 @@ import { leerJSON, leerVarios, redis } from './redis.js';
 export const CLAVE_CONFIG = 'adm:config';
 
 export const CONFIG_POR_DEFECTO = {
-  metaLdfDias: 5,            // días hábiles objetivo para la revisión de legal y debida forma
-  diasValla: 5,              // días hábiles para aportar la fotografía de la valla (si el Excel no trae la fecha límite)
+  plazoLdfDias: 30,          // días hábiles que tiene el cliente desde la radicación para completar requisitos (LDF)
+  diasValla: 5,              // días hábiles desde la fecha de LDF para aportar la fotografía de la valla
+  diasActa: 30,              // días hábiles para responder el acta de observaciones
+  diasAmpliacionActa: 15,    // días hábiles adicionales si el cliente solicita ampliación
   avisos: {                  // días hábiles antes del vencimiento en que se envía recordatorio
+    ldf: [10, 5, 2, 0],
     valla: [3, 1, 0],
     pagos: [10, 5, 2, 0],
     acta: [10, 5, 2, 0]
@@ -24,7 +27,7 @@ export const CONFIG_POR_DEFECTO = {
 };
 
 export async function leerConfig() {
-  const guardada = await leerJSON(CLAVE_CONFIG, {});
+  const { metaLdfDias, ...guardada } = await leerJSON(CLAVE_CONFIG, {}); // metaLdfDias: versión anterior
   return {
     ...CONFIG_POR_DEFECTO,
     ...guardada,
@@ -170,7 +173,7 @@ export const ETAPAS_CLIENTE = [
 
 export function etapaCliente(estado) {
   switch (estado) {
-    case 'PENDIENTE_LDF': return { paso: 1, texto: 'En revisión de legal y debida forma', detalle: 'Estamos verificando que la documentación radicada esté completa.' };
+    case 'PENDIENTE_LDF': return { paso: 1, texto: 'Pendiente de legal y debida forma', detalle: 'Su solicitud se radica en legal y debida forma cuando estén completos todos los requisitos de la lista.' };
     case 'REV_ARQ': return { paso: 2, texto: 'En revisión técnica (arquitectónica)', detalle: 'El equipo de arquitectura está revisando su proyecto.' };
     case 'REV_ESTR': return { paso: 2, texto: 'En revisión técnica (estructural)', detalle: 'El equipo de ingeniería está revisando su proyecto.' };
     case 'PENDIENTE': return { paso: 2, texto: 'Revisión técnica con pendientes', detalle: 'Hay aspectos por aportar o aclarar. Revise la lista de documentos.' };
@@ -191,6 +194,9 @@ export const ETIQUETAS_ESTADO = {
 };
 
 // ---------- Legal y debida forma ----------
+// El cliente tiene plazoLdfDias (30) días hábiles desde la radicación para
+// completar los requisitos. "revisar" marca datos que no cuadran en el Excel
+// (p. ej. un proyecto viejo sin fecha de LDF) para que no dañen los promedios.
 
 export function infoLdf(p, config, hoy = hoyBogota()) {
   const inicio = fechaExcel(p.fechaRadicacion);
@@ -199,10 +205,11 @@ export function infoLdf(p, config, hoy = hoyBogota()) {
   const estado = estadoDe(p);
   const enCurso = !fin && !ESTADOS_FINALES.includes(estado);
   if (!fin && !enCurso) return { inicio, fin: null, dias: null, enCurso: false, semaforo: 'gris' };
+  const plazo = config.plazoLdfDias;
   const dias = habilesEntre(inicio, fin || hoy);
-  const meta = config.metaLdfDias;
-  const semaforo = dias > meta ? 'rojo' : dias >= Math.max(1, meta - 1) ? 'amarillo' : 'verde';
-  return { inicio, fin, dias, enCurso, meta, semaforo };
+  const limite = sumarHabiles(inicio, plazo);
+  const semaforo = dias > plazo ? 'rojo' : dias >= plazo - 5 ? 'amarillo' : 'verde';
+  return { inicio, fin, dias, enCurso, plazo, limite, restantes: plazo - dias, semaforo, revisar: dias < 0 || dias > plazo * 3 };
 }
 
 // ---------- Vencimientos del cliente ----------
@@ -210,9 +217,10 @@ export function infoLdf(p, config, hoy = hoyBogota()) {
 // diasRestantes en días hábiles; negativo = vencido.
 
 export const TIPOS_VENCIMIENTO = {
+  ldf: 'Completar requisitos de legal y debida forma',
   valla: 'Fotografía de la valla',
-  pagos: 'Aporte de pagos',
-  acta: 'Respuesta al acta de observaciones'
+  acta: 'Respuesta al acta de observaciones',
+  pagos: 'Aporte de pagos'
 };
 
 export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()) {
@@ -220,25 +228,37 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
   if (ESTADOS_FINALES.includes(estado)) return [];
   const lista = [];
   const radicacion = fechaExcel(p.fechaRadicacion);
+  const fechaLdf = fechaExcel(p.fechaLegal);
 
-  // Valla: solo si el Excel tiene la columna de aporte (si no, todos los
-  // proyectos antiguos saldrían vencidos) y durante el inicio del trámite.
-  if (columnasDisponibles.fechaAporteValla && radicacion && !fechaExcel(p.fechaAporteValla)) {
-    const limite = fechaExcel(p.fechaLimiteValla) || sumarHabiles(radicacion, config.diasValla);
-    const diasDesdeRadicacion = habilesEntre(radicacion, hoy);
-    if (diasDesdeRadicacion <= 30) {
+  // 1. Requisitos de LDF: 30 días hábiles desde la radicación.
+  //    Si venció hace más de 30 días hábiles se asume dato viejo del Excel y no se muestra.
+  if (radicacion && !fechaLdf) {
+    const limite = sumarHabiles(radicacion, config.plazoLdfDias);
+    const diasRestantes = habilesEntre(hoy, limite);
+    if (diasRestantes >= -30) lista.push({ tipo: 'ldf', limite, diasRestantes });
+  }
+
+  // 2. Valla: 5 días hábiles desde la fecha de LDF. Solo si el Excel tiene la
+  //    columna de aporte (si no, todos los proyectos antiguos saldrían vencidos).
+  if (columnasDisponibles.fechaAporteValla && fechaLdf && !fechaExcel(p.fechaAporteValla)) {
+    if (habilesEntre(fechaLdf, hoy) <= 30) {
+      const limite = fechaExcel(p.fechaLimiteValla) || sumarHabiles(fechaLdf, config.diasValla);
       lista.push({ tipo: 'valla', limite, diasRestantes: habilesEntre(hoy, limite) });
     }
   }
 
-  // Respuesta al acta: AU (fecha de ampliación) reemplaza a AS si se concedió prórroga
+  // 3. Acta: 30 días hábiles desde la notificación (o la fecha límite AS del Excel).
+  //    Si el cliente pidió ampliación (AT), se suman 15 días hábiles, salvo que el
+  //    Excel ya traiga la nueva fecha (AU).
   const notificacionActa = fechaExcel(p.actaObservaciones);
-  const limiteActa = fechaExcel(p.actaFechaAmpliacion) || fechaExcel(p.actaFechaLimite);
-  if (notificacionActa && limiteActa && !fechaExcel(p.fechaRespuestaActa)) {
-    lista.push({ tipo: 'acta', limite: limiteActa, diasRestantes: habilesEntre(hoy, limiteActa) });
+  if (notificacionActa && !fechaExcel(p.fechaRespuestaActa)) {
+    const base = fechaExcel(p.actaFechaLimite) || sumarHabiles(notificacionActa, config.diasActa);
+    const pidioAmpliacion = Boolean(fechaExcel(p.actaSolicitudAmpliacion));
+    const limite = fechaExcel(p.actaFechaAmpliacion) || (pidioAmpliacion ? sumarHabiles(base, config.diasAmpliacionActa) : base);
+    lista.push({ tipo: 'acta', limite, diasRestantes: habilesEntre(hoy, limite), ampliacion: pidioAmpliacion });
   }
 
-  // Pagos: BC (fecha límite) sin BD (aporte)
+  // 4. Pagos: BC (fecha límite) sin BD (aporte)
   const limitePago = fechaExcel(p.fechaLimitePago);
   if (limitePago && !fechaExcel(p.fechaAportePagos)) {
     lista.push({ tipo: 'pagos', limite: limitePago, diasRestantes: habilesEntre(hoy, limitePago) });

@@ -95,7 +95,8 @@ export default async (req, res) => {
           completada: Boolean(r.ldf.fin),
           fecha: r.ldf.fin,
           dias: r.ldf.dias,
-          meta: config.metaLdfDias
+          plazo: config.plazoLdfDias,
+          limite: r.ldf.limite
         } : null,
         vencimientos: r.vencimientos,
         checklist: r.checklist,

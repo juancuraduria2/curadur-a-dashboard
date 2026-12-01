@@ -39,9 +39,10 @@ function textoPlazo(dias) {
 }
 
 const INSTRUCCIONES = {
-  valla: 'Recuerde aportar la fotografía de la valla instalada en el predio, como lo exige el Decreto 1077 de 2015. Si no se aporta a tiempo, el trámite puede verse afectado.',
+  ldf: 'Recuerde completar los requisitos pendientes de su solicitud para que quede radicada en legal y debida forma. Si el plazo vence sin completarlos, la solicitud puede entenderse desistida. En la consulta de su proyecto puede ver exactamente qué documentos faltan.',
+  valla: 'Su solicitud ya quedó radicada en legal y debida forma. Recuerde aportar la fotografía de la valla instalada en el predio, como lo exige el Decreto 1077 de 2015. Si no se aporta a tiempo, el trámite puede verse afectado.',
   pagos: 'Recuerde aportar los soportes de pago de impuestos, expensas y demás obligaciones para que podamos expedir su licencia. Si el plazo vence sin el aporte, la solicitud puede entenderse desistida.',
-  acta: 'Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.'
+  acta: 'Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una ampliación de 15 días hábiles antes del vencimiento. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.'
 };
 
 function plantillaCorreo({ p, v }) {
@@ -52,7 +53,7 @@ function plantillaCorreo({ p, v }) {
 <tr><td style="background:#c62828;color:#fff;padding:20px 28px;font-size:18px;font-weight:600">Curaduría Urbana N.° 2 de Pereira</td></tr>
 <tr><td style="padding:28px">
 <p style="margin:0 0 16px">${nombre}:</p>
-<p style="margin:0 0 16px">Le recordamos que el plazo para <strong>${escapar(v.etiqueta.toLowerCase())}</strong> del radicado <strong>${escapar(p.radicado)}</strong> ${textoPlazo(v.diasRestantes)}: <strong>${aTextoCorto(v.limite)}</strong>.</p>
+<p style="margin:0 0 16px">Le recordamos que el plazo para <strong>${escapar(v.etiqueta.charAt(0).toLowerCase() + v.etiqueta.slice(1))}</strong> del radicado <strong>${escapar(p.radicado)}</strong> ${textoPlazo(v.diasRestantes)}: <strong>${aTextoCorto(v.limite)}</strong>.</p>
 <p style="margin:0 0 20px">${INSTRUCCIONES[v.tipo]}</p>
 <p style="margin:0 0 24px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>
 <p style="margin:0;font-size:13px;color:#777">En la consulta puede ver la etapa de su trámite y los documentos pendientes, con su número de radicado y la cédula o NIT del solicitante.</p>

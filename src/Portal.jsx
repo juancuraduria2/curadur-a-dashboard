@@ -170,11 +170,11 @@ export default function Portal() {
               <div className="portal-card">
                 <h3><Clock size={18} /> Revisión de legal y debida forma</h3>
                 <div className="portal-ldf">
-                  <div className={`num ${p.ldf.completada ? 'ok' : ''}`}>{p.ldf.dias ?? '—'}</div>
+                  <div className={`num ${p.ldf.completada ? 'ok' : ''}`}>{p.ldf.completada ? '✓' : p.ldf.dias}</div>
                   <div className="portal-muted">
                     {p.ldf.completada
-                      ? <>días hábiles. Su proyecto quedó radicado en legal y debida forma el <b>{fechaLarga(p.ldf.fecha)}</b>.</>
-                      : <>días hábiles desde la radicación. Nuestra meta es completar esta revisión en {p.ldf.meta} días hábiles.</>}
+                      ? <>Su solicitud quedó radicada en legal y debida forma el <b>{fechaLarga(p.ldf.fecha)}</b>.</>
+                      : <>de {p.ldf.plazo} días hábiles que tiene para completar los requisitos. Fecha límite: <b>{fechaLarga(p.ldf.limite)}</b>. Revise abajo la lista de lo que falta.</>}
                   </div>
                 </div>
               </div>
@@ -185,7 +185,7 @@ export default function Portal() {
               {p.vencimientos.length === 0 && <p className="portal-muted">No tiene plazos pendientes en este momento.</p>}
               {p.vencimientos.map(v => (
                 <div key={v.tipo} className={`portal-venc ${colorDias(v.diasRestantes)}`}>
-                  <div><b>{v.etiqueta}</b><small>Fecha límite: {fechaLarga(v.limite)}</small></div>
+                  <div><b>{v.etiqueta}</b><small>Fecha límite: {fechaLarga(v.limite)}{v.ampliacion ? ' (incluye ampliación de 15 días)' : ''}</small></div>
                   <div className="dias">{textoDias(v.diasRestantes)}</div>
                 </div>
               ))}

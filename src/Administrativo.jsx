@@ -121,12 +121,24 @@ const STYLES_ADM = `
 .adm-select.estado-proyectada { border-color: #ffcc80; color: #e65100; }
 .adm-select.estado-notificada { border-color: #a5d6a7; color: #2e7d32; }
 .adm-select.estado-descartada { color: #90a4ae; }
-.chk-archivo { display: block; font-size: 13px; color: #1565c0; text-decoration: none; margin-top: 4px; }
+.chk-archivo { display: block; font-size: 13px; margin-top: 4px; }
+.chk-archivo a { color: #1565c0; text-decoration: none; }
+.chk-archivo .chk-mini { font-size: 12px; color: #1565c0; }
 .chk-archivo span { color: #90a4ae; }
 .chk-revision { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .chk-revision .adm-btn { padding: 6px 12px; font-size: 13px; }
 .adm-campos-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .adm-campos-chips .adm-chip { font-size: 12px; padding: 5px 10px; background: #e3f2fd; border-color: #bbdefb; color: #1565c0; }
+.adm-adjunto { background: #fffde7; border: 1px solid #fff59d; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+.adm-valla-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; margin-top: 12px; }
+.adm-notif-btn { position: relative; }
+.adm-notif-num { position: absolute; top: -6px; right: -6px; background: #c62828; color: #fff; border-radius: 10px; font-size: 11px; padding: 1px 6px; font-weight: 700; }
+.adm-notif-panel { position: absolute; right: 0; top: 46px; width: 380px; max-height: 460px; overflow-y: auto; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); z-index: 300; }
+.adm-notif-panel h4 { padding: 14px 16px; border-bottom: 1px solid #eee; font-size: 14px; }
+.adm-notif { padding: 12px 16px; border-bottom: 1px solid #f2f2f2; font-size: 13px; }
+.adm-notif.nueva { background: #e3f2fd; }
+.adm-notif small { display: block; color: #78909c; margin-top: 2px; }
+.adm-notif .acc { display: flex; gap: 6px; margin-top: 8px; }
 .adm-modal-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 500; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .adm-modal { background: white; border-radius: 14px; padding: 24px; width: 100%; max-width: 720px; max-height: 92vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
 .adm-modal h3 { font-size: 17px; margin-bottom: 16px; display: flex; gap: 8px; align-items: center; }
@@ -170,6 +182,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [tab, setTab] = useState(pestanas[0]);
+  const [radicadoInicial, setRadicadoInicial] = useState(null);
 
   const api = async (url, opciones = {}) => {
     const r = await fetch(url, {
@@ -225,6 +238,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
           <p className="adm-mini">Datos del Excel al {corta(datos.hoy)} · {datos.proyectos.length} proyectos</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Notificaciones api={api} onAbrir={(rad) => { setTab('ldf'); setRadicadoInicial(rad); }} />
           <button className="adm-btn sec" onClick={() => navigator.clipboard?.writeText(PORTAL_URL)} title={PORTAL_URL}>
             <Link2 size={15} /> Copiar enlace del portal
           </button>
@@ -257,7 +271,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
       )}
 
       {tab === 'resumen' && <Resumen datos={datos} irA={setTab} />}
-      {tab === 'ldf' && <Ldf {...comunes} onGuardado={actualizarDocs} />}
+      {tab === 'ldf' && <Ldf {...comunes} onGuardado={actualizarDocs} radicadoInicial={radicadoInicial} />}
       {tab === 'actas' && <ActasPagos {...comunes} />}
       {tab === 'recordatorios' && <Recordatorios datos={datos} api={api} usuario={usuario} onConfig={(config) => setDatos(d => ({ ...d, config }))} />}
     </div>
@@ -356,6 +370,7 @@ function TablaPlazos({ filas, desdeLabel, vacio, accion, correo }) {
         asuntoInicial={`Recordatorio: ${redactar.etiqueta} — radicado ${redactar.p.radicado}`}
         textoInicial={textoRecordatorio(redactar.p, redactar, correo.usuario, correo.datos.config)}
         formato={redactar.tipo === 'acta' && !redactar.ampliacion && redactar.diasRestantes >= 0}
+        valla={redactar.tipo === 'valla' ? camposValla(correo.datos, redactar.p) : null}
         onEnviado={correo.onCorreo} onCerrar={() => setRedactar(null)} />
     )}
     <div className="table"><table>
@@ -561,18 +576,70 @@ function PlantillaModal({ tipo, datos, api, onGuardada, onCerrar }) {
   );
 }
 
-function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado, onCerrar, formato }) {
+// ---------- Valla informativa ----------
+const MESES_VALLA = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+const fechaValla = (iso) => (iso ? `${parseInt(iso.slice(8, 10), 10)} ${MESES_VALLA[parseInt(iso.slice(5, 7), 10) - 1]} ${iso.slice(0, 4)}` : '');
+const claveRad = (r) => String(r || '').toUpperCase().replace(/\s+/g, '');
+
+// Datos con que arranca la valla: lo guardado antes para el radicado o lo que trae el Excel
+const camposValla = (datos, p) => ({
+  curador: 'Arq. LUIS FERNANDO MONTES POSADA',
+  cargo: 'CURADOR URBANO No. 2 DE PEREIRA',
+  radicado: p.radicado,
+  fecha: fechaValla(p.fechaRadicacion),
+  uso: String(p.uso || '').toUpperCase(),
+  descripcion: String(p.descripcion || '').toUpperCase(),
+  ...(datos.vallas?.[claveRad(p.radicado)] || {})
+});
+
+const CAMPOS_VALLA_UI = [
+  ['radicado', 'Radicación No.'], ['fecha', 'Fecha de radicación'], ['uso', 'Uso solicitado'],
+  ['descripcion', 'Descripción general'], ['curador', 'Curador'], ['cargo', 'Cargo']
+];
+
+async function descargarArchivo(api, id) {
+  try { window.open((await api(`/api/administrativo?descargar=${encodeURIComponent(id)}`)).url, '_blank'); }
+  catch (e) { alert(e.message); }
+}
+
+const abrirPdf = (base64) => {
+  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+  window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
+};
+
+function textoValla(p, usuario) {
+  const v = p.vencimientos.find(x => x.tipo === 'valla');
+  return [
+    `Señor(a) ${p.solicitante || 'solicitante'}:`,
+    `Su solicitud con radicado ${p.radicado} quedó radicada en legal y debida forma${p.fechaLegal ? ` el ${fechaLarga(p.fechaLegal)}` : ''}. Adjuntamos la valla informativa de su proyecto.`,
+    `Debe instalarla en el sitio de la obra, en un lugar visible desde la vía pública, y enviarnos una fotografía de la valla instalada dentro de los 5 días hábiles siguientes a la radicación en legal y debida forma${v ? ` (a más tardar el ${fechaLarga(v.limite)})` : ''}. De lo contrario, la solicitud se considerará desistida.`,
+    'Puede enviar la fotografía respondiendo este correo o a informacion@curaduria2pereira.com.co.',
+    `Puede consultar el estado de su proyecto en ${PORTAL_URL} con su número de radicado y el nombre del solicitante.`,
+    firma(usuario, 'Legal y debida forma')
+  ].join('\n\n');
+}
+
+function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado, onCerrar, formato, valla }) {
   const [para, setPara] = useState(String(p.correo || '').split(/[;,\s]+/)[0] || '');
   const [asunto, setAsunto] = useState(asuntoInicial);
   const [texto, setTexto] = useState(textoInicial);
   const [estado, setEstado] = useState('');
   const [adjuntarFormato, setAdjuntarFormato] = useState(Boolean(formato));
+  const [adjuntarValla, setAdjuntarValla] = useState(Boolean(valla));
+  const [vallaCampos, setVallaCampos] = useState(valla || null);
+  const [editandoValla, setEditandoValla] = useState(false);
+  const [previa, setPrevia] = useState('');
+  const verValla = async () => {
+    setPrevia('generando');
+    try { abrirPdf((await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'valla', radicado: p.radicado, campos: vallaCampos }) })).base64); setPrevia(''); }
+    catch (e) { setPrevia(`Error: ${e.message}`); }
+  };
   const pendienteBitacora = texto.includes('[PEGUE AQUÍ');
 
   const enviar = async () => {
     setEstado('enviando');
     try {
-      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'enviarCorreo', tipo, radicado: p.radicado, para, asunto, texto, adjuntarFormato }) });
+      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'enviarCorreo', tipo, radicado: p.radicado, para, asunto, texto, adjuntarFormato, adjuntarValla, vallaCampos }) });
       onEnviado(r.clave, r.registro);
       setEstado('ok');
     } catch (e) {
@@ -583,7 +650,7 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
   return (
     <div className="adm-modal-fondo" onClick={onCerrar}>
       <div className="adm-modal" onClick={e => e.stopPropagation()}>
-        <h3><Mail size={18} /> {tipo === 'acta' ? 'Enviar acta de observaciones' : 'Enviar faltantes al cliente'} — {p.radicado}</h3>
+        <h3><Mail size={18} /> {{ acta: 'Enviar acta de observaciones', faltantes: 'Enviar faltantes al cliente', valla: 'Enviar valla informativa' }[tipo] || 'Enviar recordatorio'} — {p.radicado}</h3>
         {estado === 'ok' ? (
           <>
             <div className="adm-ok">Correo enviado a <b>{para}</b>.</div>
@@ -601,6 +668,31 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
             <label className="adm-campo">Mensaje <span className="adm-mini">(puede editarlo antes de enviar)</span>
               <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={16} />
             </label>
+            {valla && (
+              <div className="adm-adjunto">
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+                  <input type="checkbox" checked={adjuntarValla} onChange={e => setAdjuntarValla(e.target.checked)} />
+                  📎 Adjuntar <b>Valla informativa - radicado {vallaCampos.radicado}.pdf</b>
+                </label>
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  <button className="adm-icon-btn" onClick={() => setEditandoValla(!editandoValla)}><Settings size={14} /> {editandoValla ? 'Ocultar datos' : 'Editar valla'}</button>
+                  <button className="adm-icon-btn" onClick={verValla} disabled={previa === 'generando'}><FileText size={14} /> {previa === 'generando' ? 'Generando…' : 'Ver PDF'}</button>
+                </div>
+                {previa.startsWith('Error') && <p className="error-msg">{previa}</p>}
+                {editandoValla && (
+                  <div className="adm-valla-campos">
+                    {CAMPOS_VALLA_UI.map(([k, n]) => (
+                      <label key={k} className="adm-campo" style={k === 'descripcion' ? { gridColumn: '1 / -1' } : undefined}>{n}
+                        {k === 'descripcion'
+                          ? <textarea rows={2} value={vallaCampos[k] || ''} onChange={e => setVallaCampos({ ...vallaCampos, [k]: e.target.value.toUpperCase() })} />
+                          : <input value={vallaCampos[k] || ''} onChange={e => setVallaCampos({ ...vallaCampos, [k]: k === 'curador' ? e.target.value : e.target.value.toUpperCase() })} />}
+                      </label>
+                    ))}
+                    <p className="adm-mini" style={{ gridColumn: '1 / -1' }}>Los cambios se guardan para este radicado al enviar el correo.</p>
+                  </div>
+                )}
+              </div>
+            )}
             {formato && (
               <label className="adm-mini" style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, fontSize: 13 }}>
                 <input type="checkbox" checked={adjuntarFormato} onChange={e => setAdjuntarFormato(e.target.checked)} />
@@ -632,6 +724,53 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
 }
 
 const textoEnviado = (registro) => registro ? `Enviado el ${new Date(registro.fecha).toLocaleDateString('es-CO')} por ${registro.por}` : '';
+
+// ============================================
+// NOTIFICACIONES (archivos que suben los clientes)
+// ============================================
+
+function Notificaciones({ api, onAbrir }) {
+  const [abierto, setAbierto] = useState(false);
+  const [info, setInfo] = useState({ items: [], noLeidas: 0, visto: '' });
+
+  const cargar = () => api('/api/administrativo?notificaciones=1').then(setInfo).catch(() => {});
+  useEffect(() => { cargar(); const t = setInterval(cargar, 120000); return () => clearInterval(t); }, []);
+
+  const abrir = () => {
+    const nuevo = !abierto;
+    setAbierto(nuevo);
+    if (nuevo && info.noLeidas) {
+      api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'notificacionesVistas' }) })
+        .then(() => setInfo(i => ({ ...i, noLeidas: 0 }))).catch(() => {});
+    }
+  };
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <button className="adm-btn sec adm-notif-btn" onClick={abrir} title="Documentos que subieron los clientes">
+        <Bell size={15} /> Notificaciones
+        {info.noLeidas > 0 && <span className="adm-notif-num">{info.noLeidas}</span>}
+      </button>
+      {abierto && (
+        <div className="adm-notif-panel">
+          <h4>Documentos subidos por clientes</h4>
+          {info.items.length === 0 && <div className="adm-notif"><small>Todavía no hay documentos subidos desde el portal.</small></div>}
+          {info.items.map((n, i) => (
+            <div key={i} className={`adm-notif ${n.fecha > info.visto ? 'nueva' : ''}`}>
+              <b>{n.radicado}</b> · {n.solicitante || 'Cliente'}
+              <small>{n.requisito}</small>
+              <small>📎 {n.archivo} · {new Date(n.fecha).toLocaleString('es-CO', { dateStyle: 'short', timeStyle: 'short' })}</small>
+              <div className="acc">
+                <button className="adm-icon-btn" onClick={() => { setAbierto(false); onAbrir(n.radicado); }}>Abrir lista</button>
+                <button className="adm-icon-btn" onClick={() => descargarArchivo(api, n.id)}>⬇ Descargar</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // ============================================
 // 1. RESUMEN (administradores)
@@ -801,12 +940,13 @@ const itemsDePlantilla = (plantillas, clave, previos = []) => {
   return [...base, ...propios];
 };
 
-function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla }) {
+function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla, radicadoInicial }) {
   const { proyectos, config, plantillas, hoy } = datos;
   const [filtro, setFiltro] = useState('ldf');
   const [devolviendo, setDevolviendo] = useState(null);
   const [redactando, setRedactando] = useState(false);
   const [editandoPlantilla, setEditandoPlantilla] = useState(false);
+  const [enviandoValla, setEnviandoValla] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState(null);
   const [items, setItems] = useState([]);
@@ -832,6 +972,13 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
     setNotaAbierta(null);
     setEstadoGuardado(p.documentos.length ? '' : 'nuevo');
   };
+  // Al abrir desde una notificación, seleccionar ese radicado
+  useEffect(() => {
+    if (!radicadoInicial) return;
+    const p = proyectos.find(x => claveRad(x.radicado) === claveRad(radicadoInicial));
+    if (p) { setFiltro('todos'); elegir(p); }
+  }, [radicadoInicial]);
+
 
   const guardar = (nuevosItems, nuevaPlantilla = plantilla) => {
     setItems(nuevosItems);
@@ -951,10 +1098,18 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
                   <Mail size={15} /> Enviar faltantes al cliente
                 </button>
                 <button className="adm-btn sec" onClick={() => setEditandoPlantilla(true)}><Settings size={15} /> Editar plantilla</button>
+                <button className="adm-btn sec" onClick={() => setEnviandoValla(true)}><Send size={15} /> Enviar valla al cliente</button>
                 <span className="adm-mini">
                   {textoEnviado(datos.correosEnviados?.[`${proyecto.radicado.toUpperCase().replace(/\s+/g, '')}|faltantes`]) || 'El correo se arma solo con lo que está sin tachar.'}
                 </span>
               </div>
+              {enviandoValla && (
+                <CorreoModal p={proyecto} tipo="valla" api={api} de={datos.remitentes?.ldf}
+                  asuntoInicial={`Valla informativa — radicado ${proyecto.radicado}`}
+                  textoInicial={textoValla(proyecto, usuario)}
+                  valla={camposValla(datos, proyecto)}
+                  onEnviado={onCorreo} onCerrar={() => setEnviandoValla(false)} />
+              )}
               {editandoPlantilla && <PlantillaModal tipo="faltantes" datos={datos} api={api} onGuardada={onPlantilla} onCerrar={() => setEditandoPlantilla(false)} />}
               {redactando && (
                 <CorreoModal p={proyecto} tipo="faltantes" api={api} de={datos.remitentes?.ldf}
@@ -976,9 +1131,10 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
                     {d.estado === 'no_aplica' && <small>No aplica para este proyecto</small>}
                     {d.enRevision && <span className="badge blue" style={{ marginTop: 4, display: 'inline-block' }}>Archivo nuevo del cliente — por revisar</span>}
                     {(d.archivos || []).map(a => (
-                      <a key={a.id} className="chk-archivo" href={a.url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}>
-                        📎 {a.nombre} <span>· {corta(a.fecha)}</span>
-                      </a>
+                      <div key={a.id} className="chk-archivo" onClick={e => e.stopPropagation()}>
+                        <a href={a.url} target="_blank" rel="noreferrer">📎 {a.nombre}</a> <span>· {corta(a.fecha)}</span>
+                        <button className="chk-mini" title="Descargar" onClick={() => descargarArchivo(api, a.id)}>⬇ Descargar</button>
+                      </div>
                     ))}
                     {d.enRevision && (
                       <div className="chk-revision" onClick={e => e.stopPropagation()}>

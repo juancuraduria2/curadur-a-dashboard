@@ -1051,6 +1051,17 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [vista, setVista] = useState('dashboard');
+
+  // Documentos nuevos que subieron los clientes (aviso en el botón Administrativo)
+  const [notifAdm, setNotifAdm] = useState(0);
+  useEffect(() => {
+    if (!token || !puedeVerAdministrativo(usuarioActual)) return;
+    const revisar = () => fetch('/api/administrativo?notificaciones=1', { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.json()).then(d => d.success && setNotifAdm(d.noLeidas)).catch(() => {});
+    revisar();
+    const t = setInterval(revisar, 120000);
+    return () => clearInterval(t);
+  }, [token, usuarioActual, vista]);
   const [busqueda, setBusqueda] = useState('');
   const [modoTV, setModoTV] = useState(false);
   const [horaTV, setHoraTV] = useState(new Date());
@@ -2000,6 +2011,7 @@ function App() {
         {puedeVerAdministrativo(usuarioActual) && (
           <button className={`nav-btn ${vistaEfectiva === 'administrativo' ? 'active' : ''}`} onClick={() => setVista('administrativo')}>
             <ClipboardList size={16} /> Administrativo
+            {notifAdm > 0 && <span style={{ background: '#c62828', color: '#fff', borderRadius: 10, fontSize: 11, padding: '1px 6px', marginLeft: 6, fontWeight: 700 }}>{notifAdm}</span>}
           </button>
         )}
         {puedeVerFinanzas(usuarioActual) && (

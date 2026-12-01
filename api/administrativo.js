@@ -10,6 +10,8 @@ import {
 } from './_lib/tramite.js';
 import { fechaExcel } from './_lib/fechas.js';
 import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
+import { generarValla } from './_lib/valla.js';
+import { sitioId, tokenGraph } from './_lib/excel.js';
 import { CAMPOS_PLANTILLA, CLAVE_PLANTILLAS, PLANTILLAS_POR_DEFECTO, REMITENTES, correoValido, enviarCorreo, remitenteDe, textoACorreo } from './_lib/correo.js';
 
 // ============================================
@@ -27,13 +29,27 @@ const CLAVE_LOG = 'adm:recordatorios:log';
 const CLAVE_CORREOS = 'adm:correos:ultimo';      // último correo manual por radicado|tipo
 // Johana (legal) y Valentina (control) tienen el mismo acceso
 const EQUIPO = ['admin', 'control', 'legal'];
+const CLAVE_VALLAS = 'adm:vallas';                // campos de la valla editados por radicado
+const CLAVE_NOTIF = 'adm:notificaciones';         // archivos que suben los clientes (últimos 200)
+const CLAVE_NOTIF_VISTO = 'adm:notificaciones:visto';
 const TIPOS_CORREO = {
-  faltantes: EQUIPO, acta: EQUIPO,
+  faltantes: EQUIPO, acta: EQUIPO, valla: EQUIPO,
   recordatorio_ldf: EQUIPO, recordatorio_valla: EQUIPO,
   recordatorio_acta: EQUIPO, recordatorio_pagos: EQUIPO
 };
 const ESTADOS_DOC = ['faltante', 'recibido', 'no_aplica'];
 const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const CAMPOS_VALLA = ['curador', 'cargo', 'radicado', 'fecha', 'uso', 'descripcion'];
+const limpiarValla = (c = {}) => Object.fromEntries(CAMPOS_VALLA.filter(k => c[k] !== undefined).map(k => [k, txt(c[k], k === 'descripcion' ? 400 : 120)]));
+const nombreValla = (rad) => `Valla informativa - radicado ${rad}.pdf`;
+
+async function hashJSON(clave) {
+  const plano = (await redis(['HGETALL', clave])) || [];
+  const mapa = {};
+  for (let i = 0; i < plano.length; i += 2) { try { mapa[plano[i]] = JSON.parse(plano[i + 1]); } catch { /* ignorar */ } }
+  return mapa;
+}
+
 const fechaOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
 
 function limpiarItems(items) {
@@ -84,6 +100,26 @@ export default async (req, res) => {
   if (!puedeAdministrativo(auth.usuario)) return res.status(403).json({ success: false, error: 'Sin acceso al módulo administrativo' });
 
   try {
+    // ---------- Notificaciones: archivos que suben los clientes ----------
+    if (req.method === 'GET' && req.query?.notificaciones) {
+      const crudo = (await redis(['LRANGE', CLAVE_NOTIF, 0, 49])) || [];
+      const items = crudo.map(x => { try { return JSON.parse(x); } catch { return null; } }).filter(Boolean);
+      const visto = (await redis(['HGET', CLAVE_NOTIF_VISTO, auth.usuario.username])) || '';
+      return res.status(200).json({ success: true, items, visto, noLeidas: items.filter(n => n.fecha > visto).length });
+    }
+
+    // ---------- Descargar un archivo subido por el cliente ----------
+    if (req.method === 'GET' && req.query?.descargar) {
+      const id = String(req.query.descargar).replace(/[^A-Za-z0-9!_-]/g, '');
+      const r = await fetch(`https://graph.microsoft.com/v1.0/sites/${await sitioId()}/drive/items/${id}?select=name,@microsoft.graph.downloadUrl`, {
+        headers: { Authorization: `Bearer ${await tokenGraph()}` }
+      });
+      const d = await r.json();
+      const url = d['@microsoft.graph.downloadUrl'];
+      if (!url) return res.status(404).json({ success: false, error: 'No se encontró el archivo en SharePoint' });
+      return res.status(200).json({ success: true, url, nombre: d.name });
+    }
+
     // ---------- Log de recordatorios ----------
     if (req.method === 'GET' && req.query?.log) {
       const crudo = (await redis(['LRANGE', CLAVE_LOG, 0, 299])) || [];
@@ -104,10 +140,11 @@ export default async (req, res) => {
         return rad && habilesEntre(rad, hoy) <= 260;
       });
 
-      const [documentos, desistimientos, correosPlano] = await Promise.all([
+      const [documentos, desistimientos, correosPlano, vallas] = await Promise.all([
         leerDocumentos(relevantes.map(p => p.radicado)),
         leerDesistimientos(),
-        redis(['HGETALL', CLAVE_CORREOS])
+        redis(['HGETALL', CLAVE_CORREOS]),
+        hashJSON(CLAVE_VALLAS)
       ]);
       const correosEnviados = {};
       for (let i = 0; i < (correosPlano || []).length; i += 2) {
@@ -118,7 +155,7 @@ export default async (req, res) => {
         documentos: documentos[normalizarRadicado(p.radicado)]
       }));
 
-      const privados = ['solicitante', 'documento', 'correo', 'telefono', 'direccion', 'modalidad', 'fechaLimiteValla', 'fechaAporteValla'];
+      const privados = ['solicitante', 'documento', 'correo', 'telefono', 'direccion', 'modalidad', 'uso', 'descripcion', 'fechaLimiteValla', 'fechaAporteValla'];
       return res.status(200).json({
         success: true,
         hoy,
@@ -128,6 +165,7 @@ export default async (req, res) => {
         proyectos,
         desistimientos,
         correosEnviados,
+        vallas,
         columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
         columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
         remitentes: REMITENTES,
@@ -200,6 +238,12 @@ export default async (req, res) => {
         const de = remitenteDe(tipo);
         try {
           const adjuntos = tipo === 'recordatorio_acta' && body.adjuntarFormato ? [FORMATO_AMPLIACION] : [];
+          if (['valla', 'recordatorio_valla'].includes(tipo) && body.adjuntarValla && body.vallaCampos) {
+            const campos = limpiarValla(body.vallaCampos);
+            const pdf = await generarValla(campos);
+            adjuntos.push({ nombre: nombreValla(campos.radicado || radicado), tipo: 'application/pdf', base64: pdf.toString('base64') });
+            await redis(['HSET', CLAVE_VALLAS, radicado, JSON.stringify(campos)]);
+          }
           await enviarCorreo({ de, para, asunto, html: textoACorreo(texto), copiaA: config.copiaA, adjuntos });
         } catch (e) {
           return res.status(e.sinPermiso ? 409 : 502).json({ success: false, codigo: e.sinPermiso ? 'sin_permiso' : 'error_envio', error: e.message });
@@ -229,6 +273,21 @@ export default async (req, res) => {
         }
         await guardarJSON(CLAVE_PLANTILLAS, actuales);
         return res.status(200).json({ success: true, plantilla: actuales[tipo] || PLANTILLAS_POR_DEFECTO[tipo] });
+      }
+
+      // Vista previa / guardado de la valla informativa
+      if (body.accion === 'valla') {
+        const radicado = normalizarRadicado(body.radicado);
+        if (!radicado) return res.status(400).json({ success: false, error: 'Radicado inválido' });
+        const campos = limpiarValla(body.campos);
+        if (body.guardar) await redis(['HSET', CLAVE_VALLAS, radicado, JSON.stringify(campos)]);
+        const pdf = await generarValla(campos);
+        return res.status(200).json({ success: true, campos, nombre: nombreValla(campos.radicado || radicado), base64: pdf.toString('base64') });
+      }
+
+      if (body.accion === 'notificacionesVistas') {
+        await redis(['HSET', CLAVE_NOTIF_VISTO, auth.usuario.username, new Date().toISOString()]);
+        return res.status(200).json({ success: true });
       }
 
       if (body.accion === 'config') {

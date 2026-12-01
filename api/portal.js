@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { leerProyectos, olvidarTokenGraph, sitioId, tokenGraph } from './_lib/excel.js';
 import { redis, leerJSON, guardarJSON } from './_lib/redis.js';
+import { REMITENTES, enviarCorreo, textoACorreo } from './_lib/correo.js';
 import { hoyBogota } from './_lib/fechas.js';
 import {
   ETAPAS_CLIENTE, CLAVE_DOCS_INDICE, estadoParaCliente, claveDocs, columnasDisponiblesDe, etapaCliente, leerConfig, leerDocumentos,
@@ -84,11 +85,39 @@ async function recibirParte(req, res) {
   await guardarJSON(claveDocs(sesion.radicado), registro);
   await redis(['SADD', CLAVE_DOCS_INDICE, sesion.radicado]);
   await redis(['DEL', claveCarga(token)]);
+
+  // Aviso a Johana: en la plataforma (campana) y por correo a ldf@, con el archivo
+  // adjunto si pesa menos de 3 MB y llegó en una sola parte.
+  const aviso = {
+    fecha: new Date().toISOString(), radicado: sesion.radicado, solicitante: sesion.solicitante || '',
+    requisitoId: sesion.requisitoId, requisito: sesion.requisito || '', archivo: archivo.name, id: archivo.id, url: archivo.webUrl, tamano: archivo.size
+  };
+  try {
+    await redis(['LPUSH', 'adm:notificaciones', JSON.stringify(aviso)]);
+    await redis(['LTRIM', 'adm:notificaciones', 0, 199]);
+  } catch (e) { console.error('notificación', e.message); }
+  try {
+    const adjuntar = inicio === 0 && datos.length <= 3 * 1024 * 1024;
+    const texto = [
+      'Nuevo documento recibido desde el portal de clientes.',
+      `• Radicado: ${sesion.radicado}\n• Solicitante: ${sesion.solicitante || '—'}\n• Requisito: ${sesion.requisito || sesion.requisitoId}\n• Archivo: ${archivo.name} (${(archivo.size / 1048576).toFixed(1)} MB)`,
+      adjuntar ? 'El archivo va adjunto a este correo.' : 'El archivo pesa más de 3 MB; ábralo desde SharePoint o desde la plataforma.',
+      `Ver en SharePoint: ${archivo.webUrl}`,
+      'Para darle entrada, abra el radicado en Administrativo › Legal y debida forma y use Aceptar o Devolver al cliente.'
+    ].join('\n\n');
+    await enviarCorreo({
+      de: REMITENTES.ldf, para: REMITENTES.ldf,
+      asunto: `Nuevo documento del cliente — radicado ${sesion.radicado}: ${sesion.requisito || ''}`.trim(),
+      html: textoACorreo(texto),
+      adjuntos: adjuntar ? [{ nombre: archivo.name, tipo: 'application/octet-stream', base64: datos.toString('base64') }] : []
+    });
+  } catch (e) { console.error('correo de aviso a LDF', e.message); }
+
   return res.status(200).json({ success: true, completo: true, nombre: archivo.name });
 }
 
 // Prepara la carga de un archivo para un requisito
-async function iniciarCarga(body, radicado, res) {
+async function iniciarCarga(body, radicado, res, solicitante = '') {
   const registro = (await leerJSON(claveDocs(radicado))) || { items: [] };
   const req = (registro.items || []).find(d => d.id === String(body.requisitoId || ''));
   if (!req || req.estado !== 'faltante') {
@@ -123,7 +152,7 @@ async function iniciarCarga(body, radicado, res) {
   }
 
   const tokenCarga = crypto.randomBytes(24).toString('hex');
-  await guardarJSON(claveCarga(tokenCarga), { uploadUrl: sesion.uploadUrl, radicado, requisitoId: req.id, tamano });
+  await guardarJSON(claveCarga(tokenCarga), { uploadUrl: sesion.uploadUrl, radicado, requisitoId: req.id, requisito: req.nombre, solicitante, tamano });
   await redis(['EXPIRE', claveCarga(tokenCarga), 3600]);
   return res.status(200).json({ success: true, token: tokenCarga, tamParte: TAM_PARTE });
 }
@@ -209,7 +238,7 @@ export default async (req, res) => {
       });
     }
 
-    if (body.accion === 'iniciarCarga') return await iniciarCarga(body, normalizarRadicado(p.radicado), res);
+    if (body.accion === 'iniciarCarga') return await iniciarCarga(body, normalizarRadicado(p.radicado), res, String(p.solicitante || '').trim());
 
     const hoy = hoyBogota();
     const [config, documentos] = await Promise.all([leerConfig(), leerDocumentos([p.radicado])]);

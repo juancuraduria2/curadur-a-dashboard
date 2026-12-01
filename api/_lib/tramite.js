@@ -422,6 +422,8 @@ export function resumenProyecto(p, { config, columnasDisponibles, documentos, ho
     telefono: String(p.telefono || '').trim(),
     direccion: String(p.direccion || '').trim(),
     modalidad: String(p.modalidad || '').trim(),
+    uso: String(p.uso || '').trim(),
+    descripcion: String(p.descripcion || '').trim(),
     estado,
     estadoLabel: ETIQUETAS_ESTADO[estado] || estado,
     fechaRadicacion: fechaExcel(p.fechaRadicacion),

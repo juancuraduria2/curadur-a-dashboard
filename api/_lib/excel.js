@@ -94,6 +94,12 @@ export const CAMPOS_PRIVADOS = {
   modalidad: { alternativas: [
     { incluye: ['MODALIDAD'] }, { incluye: ['TIPO', 'LICENCIA'], excluye: ['FECHA'] }, { incluye: ['TIPO', 'TRAMITE'] }
   ] },
+  uso: { alternativas: [
+    { incluye: ['USO', 'SOLICITADO'] }, { incluye: ['USO'], excluye: ['FECHA', 'SUELO'] }
+  ] },
+  descripcion: { alternativas: [
+    { incluye: ['DESCRIPCION'] }, { incluye: ['OBJETO'] }
+  ] },
   fechaLimiteValla: { alternativas: [
     { incluye: ['VALLA', 'LIMITE'] }, { incluye: ['VALLA', 'VENCE'] }
   ] },

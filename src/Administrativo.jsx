@@ -36,6 +36,7 @@ const mensajeCliente = (p, v) =>
   `Buenos días${p.solicitante ? `, ${p.solicitante}` : ''}. Le escribimos de la Curaduría Urbana N.° 2 de Pereira. ` +
   `Le recordamos que el plazo para ${v.etiqueta.toLowerCase()} del radicado ${p.radicado} ` +
   `${v.diasRestantes < 0 ? 'venció' : 'vence'} el ${corta(v.limite)}. ` +
+  (v.tipo === 'acta' && !v.ampliacion && v.diasRestantes >= 0 ? 'Si necesita más tiempo, puede solicitar una ampliación de términos de 15 días hábiles antes del vencimiento. ' : '') +
   `Puede consultar el estado de su proyecto y los documentos pendientes en ${PORTAL_URL}`;
 
 const STYLES_ADM = `
@@ -446,10 +447,11 @@ function textoActa(p, usuario, config) {
     saludo(p),
     `Le informamos que la revisión técnica del proyecto con radicado ${p.radicado} generó las siguientes observaciones, que deben ser atendidas para continuar con el trámite:`,
     '[PEGUE AQUÍ LAS OBSERVACIONES DE LA BITÁCORA]',
+    // Este correo NO menciona la ampliación de términos (eso va solo en el recordatorio de vencimiento)
     v
-      ? `Tiene plazo hasta el ${fechaLarga(v.limite)} para dar respuesta (${config.diasActa} días hábiles desde la notificación${v.ampliacion ? `, incluida la ampliación de ${config.diasAmpliacionActa} días` : ''}).`
+      ? `Tiene plazo hasta el ${fechaLarga(v.limite)} para dar respuesta.`
       : `Tiene ${config.diasActa} días hábiles a partir de la notificación para dar respuesta.`,
-    v?.ampliacion ? null : `Si necesita más tiempo, puede solicitar por escrito una ampliación de ${config.diasAmpliacionActa} días hábiles antes de que venza el plazo. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.`,
+    'Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.',
     `Puede consultar el estado de su proyecto en ${PORTAL_URL} con su número de radicado y la cédula o NIT del solicitante.`,
     firma(usuario, 'Control de términos')
   ].filter(Boolean).join('\n\n');

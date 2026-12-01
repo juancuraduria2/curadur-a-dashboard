@@ -249,7 +249,8 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
   }
 
   // 3. Acta: 30 días hábiles desde la notificación (o la fecha límite AS del Excel).
-  //    Si el cliente pidió ampliación (AT), se suman 15 días hábiles, salvo que el
+  //    Si el cliente pidió ampliación (AT), se suman 15 días hábiles contados a partir
+  //    del día 30 (la fecha límite original), salvo que el
   //    Excel ya traiga la nueva fecha (AU).
   const notificacionActa = fechaExcel(p.actaObservaciones);
   if (notificacionActa && !fechaExcel(p.fechaRespuestaActa)) {

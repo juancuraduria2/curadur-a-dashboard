@@ -38,7 +38,7 @@ const ETAPAS_AVISABLES = ['REV_ARQ', 'REV_ESTR', 'ACTA_OBS', 'PAGOS', 'EXPEDIDO'
 const TEXTO_ETAPA = {
   REV_ARQ: 'Su solicitud quedó radicada en legal y debida forma y pasó a <strong>revisión técnica</strong>. Recuerde que tiene 5 días hábiles para aportar la fotografía de la valla.',
   REV_ESTR: 'Su proyecto continúa en <strong>revisión técnica</strong>.',
-  ACTA_OBS: 'Se expidió el <strong>acta de observaciones</strong> de su proyecto. Tiene 30 días hábiles desde la notificación para dar respuesta, y puede solicitar una ampliación de 15 días hábiles.',
+  ACTA_OBS: 'Se expidió el <strong>acta de observaciones</strong> de su proyecto. Tiene 30 días hábiles desde la notificación para dar respuesta.',
   PAGOS: 'Su proyecto fue declarado <strong>viable</strong>. El siguiente paso es aportar los pagos de impuestos, expensas y demás obligaciones dentro del plazo.',
   EXPEDIDO: 'Su <strong>licencia fue expedida</strong>. Comuníquese con la Curaduría para coordinar la entrega.'
 };
@@ -72,8 +72,21 @@ const INSTRUCCIONES = {
   ldf: 'Recuerde completar los requisitos pendientes de su solicitud para que quede radicada en legal y debida forma. Si el plazo vence sin completarlos, la solicitud puede entenderse desistida. En la consulta de su proyecto puede ver exactamente qué documentos faltan.',
   valla: 'Su solicitud ya quedó radicada en legal y debida forma. Recuerde aportar la fotografía de la valla instalada en el predio, como lo exige el Decreto 1077 de 2015. Si no se aporta a tiempo, el trámite puede verse afectado.',
   pagos: 'Recuerde aportar los soportes de pago de impuestos, expensas y demás obligaciones para que podamos expedir su licencia. Si el plazo vence sin el aporte, la solicitud puede entenderse desistida.',
-  acta: 'Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una ampliación de 15 días hábiles antes del vencimiento. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.'
+  // La ampliación solo se ofrece si el proyecto aún no la tiene (ver instruccionesDe)
+  acta: 'Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.'
 };
+
+// Acta sin ampliación: se ofrece pedir la ampliación de términos (15 días hábiles,
+// que empiezan a contar desde el día 30). Si ya tiene ampliación, no se ofrece.
+function instruccionesDe(v) {
+  if (v.tipo === 'acta' && !v.ampliacion) {
+    return 'Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una <strong>ampliación de términos de 15 días hábiles</strong>, que empiezan a contar al vencerse los 30 días; la solicitud debe radicarse antes del vencimiento. Si el plazo vence sin respuesta ni solicitud de ampliación, la solicitud puede entenderse desistida.';
+  }
+  if (v.tipo === 'acta' && v.ampliacion) {
+    return 'Este es el plazo de la ampliación de términos que solicitó. Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas antes de esta fecha; si vence sin respuesta, la solicitud puede entenderse desistida.';
+  }
+  return INSTRUCCIONES[v.tipo];
+}
 
 function plantillaCorreo({ p, v }) {
   const nombre = escapar(String(p.solicitante || '').trim() || 'Señor(a) solicitante');
@@ -84,7 +97,7 @@ function plantillaCorreo({ p, v }) {
 <tr><td style="padding:28px">
 <p style="margin:0 0 16px">${nombre}:</p>
 <p style="margin:0 0 16px">Le recordamos que el plazo para <strong>${escapar(v.etiqueta.charAt(0).toLowerCase() + v.etiqueta.slice(1))}</strong> del radicado <strong>${escapar(p.radicado)}</strong> ${textoPlazo(v.diasRestantes)}: <strong>${aTextoCorto(v.limite)}</strong>.</p>
-<p style="margin:0 0 20px">${INSTRUCCIONES[v.tipo]}</p>
+<p style="margin:0 0 20px">${instruccionesDe(v)}</p>
 <p style="margin:0 0 24px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>
 <p style="margin:0;font-size:13px;color:#777">En la consulta puede ver la etapa de su trámite y los documentos pendientes, con su número de radicado y la cédula o NIT del solicitante.</p>
 </td></tr>

@@ -188,6 +188,32 @@ export function etapaCliente(estado) {
   }
 }
 
+// Texto que ve el cliente, tomado de la columna "Estado del proyecto" del Excel
+export function estadoParaCliente(p) {
+  const crudo = String(p.estadoActual || '').trim();
+  const e = crudo.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!e) return ETIQUETAS_CLIENTE[estadoDe(p)] || 'En trámite';
+  if (e.includes('L.D.F') || e.includes('LDF') || e.includes('LEGAL')) return 'Legal y debida forma';
+  if (e.includes('ACTA')) return 'Acta de observaciones';
+  if (e.includes('SUSPENSION')) return 'Suspensión de términos';
+  if (e.includes('PAGO')) return 'Pagos';
+  if (e.includes('EN EXPEDICION')) return 'En expedición';
+  if (e.includes('EXPEDID')) return 'Licencia expedida';
+  if (e.includes('DESIST')) return 'Desistido';
+  if (e.includes('NEGAD')) return 'Negado';
+  if (e.includes('PENDIENTE')) return 'Revisión técnica — pendientes por aportar';
+  if (e.includes('ESTRUC')) return 'Revisión estructural';
+  if (e.includes('ARQ')) return 'Revisión arquitectónica';
+  if (e.includes('REVISION')) return 'En revisión técnica';
+  return crudo.charAt(0).toUpperCase() + crudo.slice(1).toLowerCase();
+}
+
+const ETIQUETAS_CLIENTE = {
+  PENDIENTE_LDF: 'Legal y debida forma', REV_ARQ: 'Revisión arquitectónica', REV_ESTR: 'Revisión estructural',
+  PENDIENTE: 'Revisión técnica — pendientes por aportar', ACTA_OBS: 'Acta de observaciones', SUSPENSION: 'Suspensión de términos',
+  PAGOS: 'Pagos', EXPEDIDO: 'Licencia expedida', NEGADO: 'Negado', DESISTIDO: 'Desistido'
+};
+
 export const ETIQUETAS_ESTADO = {
   PENDIENTE_LDF: 'Pendiente LDF', REV_ARQ: 'Rev. arquitectónica', REV_ESTR: 'Rev. estructural',
   PENDIENTE: 'Pendientes', ACTA_OBS: 'Acta de observaciones', SUSPENSION: 'Suspensión de términos',

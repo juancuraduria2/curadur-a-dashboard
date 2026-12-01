@@ -24,7 +24,11 @@ import { CAMPOS_PLANTILLA, CLAVE_PLANTILLAS, PLANTILLAS_POR_DEFECTO, REMITENTES,
 
 const CLAVE_LOG = 'adm:recordatorios:log';
 const CLAVE_CORREOS = 'adm:correos:ultimo';      // último correo manual por radicado|tipo
-const TIPOS_CORREO = { faltantes: ['admin', 'legal'], acta: ['admin', 'control'] };
+const TIPOS_CORREO = {
+  faltantes: ['admin', 'legal'], acta: ['admin', 'control'],
+  recordatorio_ldf: ['admin', 'legal'], recordatorio_valla: ['admin', 'legal'],
+  recordatorio_acta: ['admin', 'control'], recordatorio_pagos: ['admin', 'control']
+};
 const ESTADOS_DOC = ['faltante', 'recibido', 'no_aplica'];
 const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const fechaOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
@@ -197,7 +201,7 @@ export default async (req, res) => {
         const registro = { fecha: new Date().toISOString(), por: auth.usuario.nombre || auth.usuario.username, para, de };
         await redis(['HSET', CLAVE_CORREOS, `${radicado}|${tipo}`, JSON.stringify(registro)]);
         await redis(['LPUSH', CLAVE_LOG, JSON.stringify({
-          fecha: registro.fecha, radicado, tipo: tipo === 'acta' ? 'correo_acta' : 'correo_faltantes', correo: para,
+          fecha: registro.fecha, radicado, tipo: `correo_${tipo}`, correo: para,
           canal: 'correo', resultado: 'enviado', origen: 'manual', por: registro.por, limite: null, diasRestantes: null, solicitante: ''
         })]);
         return res.status(200).json({ success: true, clave: `${radicado}|${tipo}`, registro });
@@ -205,7 +209,7 @@ export default async (req, res) => {
 
       // Plantilla de correo: Johana edita la de faltantes, Valentina la del acta, admins ambas
       if (body.accion === 'plantillaCorreo') {
-        const tipo = TIPOS_CORREO[body.tipo] ? body.tipo : null;
+        const tipo = ['faltantes', 'acta'].includes(body.tipo) ? body.tipo : null;
         if (!tipo) return res.status(400).json({ success: false, error: 'Tipo de plantilla inválido' });
         if (!TIPOS_CORREO[tipo].includes(auth.usuario.rol)) return res.status(403).json({ success: false, error: 'Sin permiso para esta plantilla' });
         const actuales = (await leerJSON(CLAVE_PLANTILLAS, {})) || {};

@@ -3,7 +3,7 @@ import { leerProyectos, olvidarTokenGraph, sitioId, tokenGraph } from './_lib/ex
 import { redis, leerJSON, guardarJSON } from './_lib/redis.js';
 import { hoyBogota } from './_lib/fechas.js';
 import {
-  ETAPAS_CLIENTE, CLAVE_DOCS_INDICE, claveDocs, columnasDisponiblesDe, etapaCliente, leerConfig, leerDocumentos,
+  ETAPAS_CLIENTE, CLAVE_DOCS_INDICE, estadoParaCliente, claveDocs, columnasDisponiblesDe, etapaCliente, leerConfig, leerDocumentos,
   normalizarRadicado, resumenProyecto, soloDigitos
 } from './_lib/tramite.js';
 
@@ -147,6 +147,15 @@ function documentoCoincide(escrito, enExcel) {
   return a === b || a === b.slice(0, -1) || a.slice(0, -1) === b;
 }
 
+// Radicado escrito por el cliente vs. el del Excel: se compara igual o solo por dígitos
+// (p. ej. "260319" = "26-0319"), siempre que tenga al menos 5 dígitos.
+function mismoRadicado(escrito, enExcel) {
+  const a = normalizarRadicado(escrito), b = normalizarRadicado(enExcel);
+  if (a === b) return true;
+  const da = soloDigitos(a), db = soloDigitos(b);
+  return da.length >= 5 && da === db;
+}
+
 const ipDe = (req) => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'desconocida').split(',')[0].trim();
 
 export default async (req, res) => {
@@ -173,9 +182,18 @@ export default async (req, res) => {
     }
 
     const excel = await proyectosEnCache();
-    const p = excel.proyectos.find(x => normalizarRadicado(x.radicado) === radicado);
+    const p = excel.proyectos.find(x => mismoRadicado(radicado, x.radicado));
+
+    if (p && soloDigitos(p.documento).length < 5) {
+      console.log('portal: radicado sin cédula/NIT en el Excel', radicado, 'columna documento encontrada:', !excel.noEncontradas.includes('documento'));
+      return res.status(404).json({
+        success: false,
+        error: 'Este radicado todavía no tiene registrada la cédula o NIT del solicitante. Comuníquese con la Curaduría para habilitar la consulta.'
+      });
+    }
 
     if (!p || !documentoCoincide(documento, p.documento)) {
+      console.log('portal: consulta fallida', radicado, p ? 'documento no coincide' : 'radicado no encontrado', `(${excel.proyectos.length} proyectos leídos)`);
       await redis(['INCR', claveIp]);
       await redis(['EXPIRE', claveIp, VENTANA_SEG]);
       return res.status(404).json({
@@ -184,14 +202,14 @@ export default async (req, res) => {
       });
     }
 
-    if (body.accion === 'iniciarCarga') return await iniciarCarga(body, radicado, res);
+    if (body.accion === 'iniciarCarga') return await iniciarCarga(body, normalizarRadicado(p.radicado), res);
 
     const hoy = hoyBogota();
     const [config, documentos] = await Promise.all([leerConfig(), leerDocumentos([p.radicado])]);
     const r = resumenProyecto(p, {
       config, hoy,
       columnasDisponibles: columnasDisponiblesDe(excel.noEncontradas),
-      documentos: documentos[radicado]
+      documentos: documentos[normalizarRadicado(p.radicado)]
     });
     const etapa = etapaCliente(r.estado);
 
@@ -204,6 +222,7 @@ export default async (req, res) => {
         direccion: r.direccion,
         modalidad: r.modalidad,
         fechaRadicacion: r.fechaRadicacion,
+        estado: estadoParaCliente(p),
         etapas: ETAPAS_CLIENTE,
         etapa,
         ldf: r.ldf ? {

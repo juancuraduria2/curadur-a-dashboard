@@ -19,7 +19,7 @@ export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'contr
 
 const PORTAL_URL = `${typeof window !== 'undefined' ? window.location.origin : ''}/consulta`;
 const corta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
-const TIPOS = { ldf: 'Requisitos LDF', valla: 'Foto de la valla', acta: 'Respuesta al acta', pagos: 'Pagos', etapa: 'Cambio de etapa', correo_faltantes: 'Faltantes LDF (manual)', correo_acta: 'Acta (manual)' };
+const TIPOS = { ldf: 'Requisitos LDF', valla: 'Foto de la valla', acta: 'Respuesta al acta', pagos: 'Pagos', etapa: 'Cambio de etapa', correo_faltantes: 'Faltantes LDF (manual)', correo_acta: 'Acta (manual)', correo_recordatorio_ldf: 'Recordatorio LDF (manual)', correo_recordatorio_valla: 'Recordatorio valla (manual)', correo_recordatorio_acta: 'Recordatorio acta (manual)', correo_recordatorio_pagos: 'Recordatorio pagos (manual)' };
 
 const textoDias = (d) => (d < 0 ? `Vencido (${-d} d)` : d === 0 ? 'Hoy' : `${d} d hábiles`);
 const badgeDias = (d) => (d < 0 ? 'red' : d <= 2 ? 'red' : d <= 5 ? 'orange' : 'green');
@@ -308,21 +308,54 @@ function Chips({ opciones, valor, onCambio }) {
   );
 }
 
-function Contacto({ v }) {
+// Texto del recordatorio de un plazo (el que antes se abría en Outlook)
+function textoRecordatorio(p, v, usuario, config) {
+  const area = ['ldf', 'valla'].includes(v.tipo) ? 'Legal y debida forma' : 'Control de términos';
+  const plazo = v.diasRestantes < 0
+    ? `venció el ${fechaLarga(v.limite)}`
+    : v.diasRestantes === 0 ? `vence hoy, ${fechaLarga(v.limite)}`
+    : `vence el ${fechaLarga(v.limite)} (faltan ${v.diasRestantes} días hábiles)`;
+  const instrucciones = {
+    ldf: 'Recuerde completar los requisitos pendientes para que su solicitud quede radicada en legal y debida forma. Si el plazo vence sin completarlos, la solicitud puede entenderse desistida.',
+    valla: 'Recuerde aportar la fotografía de la valla instalada en el predio.',
+    pagos: 'Recuerde aportar los soportes de pago de impuestos, expensas y demás obligaciones para que podamos expedir su licencia. Si el plazo vence sin el aporte, la solicitud puede entenderse desistida.',
+    acta: v.ampliacion
+      ? 'Este es el plazo de la ampliación de términos que solicitó. Recuerde radicar la respuesta al acta de observaciones antes de esta fecha; si vence sin respuesta, la solicitud puede entenderse desistida.'
+      : `Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una ampliación de términos de ${config?.diasAmpliacionActa ?? 15} días hábiles, que empiezan a contar al vencerse los ${config?.diasActa ?? 30} días; la solicitud debe radicarse antes del vencimiento.`
+  }[v.tipo];
+  return [
+    `Señor(a) ${p.solicitante || 'solicitante'}:`,
+    `Le recordamos que el plazo para ${v.etiqueta.charAt(0).toLowerCase() + v.etiqueta.slice(1)} del radicado ${p.radicado} ${plazo}.`,
+    v.tipo === 'acta' && v.diasRestantes < 0 ? null : instrucciones,
+    `Puede consultar su proyecto en ${PORTAL_URL} con su número de radicado y la cédula o NIT del solicitante.`,
+    firma(usuario, area)
+  ].filter(Boolean).join('\n\n');
+}
+
+function Contacto({ v, onCorreo }) {
   const wa = telefonoWhatsapp(v.p.telefono);
   const msg = mensajeCliente(v.p, v);
   return (
     <div className="adm-acciones">
       {wa && <a className="adm-icon-btn wa" href={`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer"><MessageCircle size={14} /> WhatsApp</a>}
-      {v.p.correo && <a className="adm-icon-btn" title={v.p.correo} href={`mailto:${v.p.correo}?subject=${encodeURIComponent(`Recordatorio radicado ${v.p.radicado}`)}&body=${encodeURIComponent(msg)}`}><Mail size={14} /></a>}
+      {v.p.correo && onCorreo && <button className="adm-icon-btn" title={`Enviar recordatorio a ${v.p.correo}`} onClick={() => onCorreo(v)}><Mail size={14} /> Correo</button>}
       {!wa && !v.p.correo && <span className="adm-mini" style={{ color: '#c62828' }}>sin contacto</span>}
     </div>
   );
 }
 
 // Tabla de plazos del cliente. "desdeLabel" muestra la fecha de inicio del plazo.
-function TablaPlazos({ filas, desdeLabel, vacio, accion }) {
+function TablaPlazos({ filas, desdeLabel, vacio, accion, correo }) {
+  const [redactar, setRedactar] = useState(null);
   return (
+    <>
+    {redactar && correo && (
+      <CorreoModal p={redactar.p} tipo={`recordatorio_${redactar.tipo}`} api={correo.api}
+        de={['ldf', 'valla'].includes(redactar.tipo) ? correo.datos.remitentes?.ldf : correo.datos.remitentes?.control}
+        asuntoInicial={`Recordatorio: ${redactar.etiqueta} — radicado ${redactar.p.radicado}`}
+        textoInicial={textoRecordatorio(redactar.p, redactar, correo.usuario, correo.datos.config)}
+        onEnviado={correo.onCorreo} onCerrar={() => setRedactar(null)} />
+    )}
     <div className="table"><table>
       <thead><tr><th>Radicado</th><th>Solicitante</th>{desdeLabel && <th>{desdeLabel}</th>}<th>Fecha límite</th><th>Faltan</th><th>Contacto</th>{accion && <th></th>}</tr></thead>
       <tbody>
@@ -334,12 +367,16 @@ function TablaPlazos({ filas, desdeLabel, vacio, accion }) {
             {desdeLabel && <td>{corta(v.desde)}</td>}
             <td>{corta(v.limite)}{v.ampliacion && <div><span className="badge purple">con ampliación +15</span></div>}</td>
             <td><span className={`badge ${badgeDias(v.diasRestantes)}`}>{textoDias(v.diasRestantes)}</span></td>
-            <td><Contacto v={v} /></td>
+            <td><Contacto v={v} onCorreo={correo ? setRedactar : null} />
+              {correo && correo.datos.correosEnviados?.[`${v.p.radicado.toUpperCase().replace(/\s+/g, '')}|recordatorio_${v.tipo}`] &&
+                <div className="adm-mini" style={{ marginTop: 4 }}>Recordatorio: {textoEnviado(correo.datos.correosEnviados[`${v.p.radicado.toUpperCase().replace(/\s+/g, '')}|recordatorio_${v.tipo}`])}</div>}
+            </td>
             {accion && <td>{accion(v)}</td>}
           </tr>
         ))}
       </tbody>
     </table></div>
+    </>
   );
 }
 
@@ -699,7 +736,7 @@ function ActasPagos({ datos, api, usuario, onDesist, onCorreo, onPlantilla }) {
             </div>
           )}
         </div>
-        <TablaPlazos filas={filtrar(actas, rangoActas)} desdeLabel="Notificada" vacio="No hay actas en este filtro." accion={botonActa} />
+        <TablaPlazos filas={filtrar(actas, rangoActas)} desdeLabel="Notificada" vacio="No hay actas en este filtro." accion={botonActa} correo={{ datos, api, usuario, onCorreo }} />
         {redactar && (
           <CorreoModal p={redactar} tipo="acta" api={api} de={datos.remitentes?.control}
             asuntoInicial={correoDesdePlantilla(datos, 'acta', redactar, usuario).asunto}
@@ -711,7 +748,7 @@ function ActasPagos({ datos, api, usuario, onDesist, onCorreo, onPlantilla }) {
       <div className="adm-section">
         <h3><Clock size={18} /> Pagos</h3>
         <Chips opciones={OPC} valor={rangoPagos} onCambio={setRangoPagos} />
-        <TablaPlazos filas={filtrar(pagos, rangoPagos)} vacio="No hay pagos en este filtro." />
+        <TablaPlazos filas={filtrar(pagos, rangoPagos)} vacio="No hay pagos en este filtro." correo={{ datos, api, usuario, onCorreo }} />
       </div>
 
       <Desistimientos datos={datos} api={api} onDesist={onDesist} tipos={['acta', 'pagos']} />
@@ -980,7 +1017,7 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
         <h3><Clock size={18} /> Fotografía de la valla</h3>
         <p className="adm-sub">{config.diasValla} días hábiles desde la fecha de legal y debida forma.</p>
         <Chips opciones={[['todos', 'Vigentes'], ['proximos', 'Próximos 10 días'], ['vencidos', 'Vencidos']]} valor={rangoValla} onCambio={setRangoValla} />
-        <TablaPlazos filas={rangoValla === 'todos' ? vallas.filter(v => v.diasRestantes >= 0) : filtrarRango(vallas, rangoValla)} desdeLabel="Fecha LDF"
+        <TablaPlazos filas={rangoValla === 'todos' ? vallas.filter(v => v.diasRestantes >= 0) : filtrarRango(vallas, rangoValla)} desdeLabel="Fecha LDF" correo={{ datos, api, usuario, onCorreo }}
           vacio={datos.columnasNoEncontradas.includes('fechaAporteValla') ? 'Falta la columna de aporte de valla en el Excel.' : 'No hay vallas pendientes en este filtro.'} />
       </div>
 

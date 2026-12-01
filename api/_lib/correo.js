@@ -17,7 +17,7 @@ export const REMITENTES = {
 
 // Qué buzón envía cada tipo de correo
 export const remitenteDe = (tipo) =>
-  ['faltantes', 'ldf', 'valla'].includes(tipo) ? REMITENTES.ldf : REMITENTES.control;
+  ['faltantes', 'ldf', 'valla', 'recordatorio_ldf', 'recordatorio_valla'].includes(tipo) ? REMITENTES.ldf : REMITENTES.control;
 
 export const MENSAJE_SIN_PERMISO = 'Microsoft todavía no autoriza a la plataforma para enviar correos (falta el permiso Mail.Send en Azure).';
 

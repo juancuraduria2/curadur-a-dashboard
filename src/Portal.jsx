@@ -45,6 +45,7 @@ const STYLES_PORTAL = `
 .portal-etapa { background: #fff8e1; border-left: 4px solid #f9a825; padding: 14px; border-radius: 8px; margin-top: 14px; }
 .portal-etapa.final { background: #e8f5e9; border-left-color: #388e3c; }
 .portal-etapa.cerrado { background: #ffebee; border-left-color: #c62828; }
+.portal-estado-label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: #78909c; margin-bottom: 4px; }
 .portal-etapa strong { display: block; font-size: 16px; margin-bottom: 4px; }
 .portal-linea { display: flex; gap: 4px; margin-top: 18px; }
 .portal-paso { flex: 1; text-align: center; font-size: 11px; color: #90a4ae; }
@@ -188,7 +189,8 @@ export default function Portal() {
               <div className="portal-dato"><span>Fecha de radicación</span><span>{fechaLarga(p.fechaRadicacion)}</span></div>
 
               <div className={`portal-etapa ${paso === 5 ? 'final' : paso === -1 ? 'cerrado' : ''}`}>
-                <strong>{p.etapa.texto}</strong>
+                <span className="portal-estado-label">Estado del proyecto</span>
+                <strong>{p.estado || p.etapa.texto}</strong>
                 <span className="portal-muted">{p.etapa.detalle}</span>
               </div>
 

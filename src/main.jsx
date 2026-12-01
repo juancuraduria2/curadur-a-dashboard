@@ -138,8 +138,9 @@ const puedeVer = (rol, vista) => {
   return !VISTAS_RESTRINGIDAS.includes(vista);
 };
 
+// Johana (legal) tiene el mismo acceso que Valentina (control)
 const puedeVerOtrosTecnicos = (rol) => {
-  return rol === 'admin' || rol === 'control';
+  return rol === 'admin' || rol === 'control' || rol === 'legal';
 };
 
 // ============================================
@@ -1918,11 +1919,9 @@ function App() {
           <button className="header-btn" onClick={cargarDatos}>
             <RefreshCw size={16} /> Actualizar
           </button>
-          {usuarioActual.rol !== 'legal' && (
-            <button className="header-btn" onClick={() => setVista('ingreso')}>
-              <LogIn size={16} /> {usuarioActual.rol === 'tecnico' ? 'Mi Panel' : 'Ingreso de Técnico'}
-            </button>
-          )}
+          <button className="header-btn" onClick={() => setVista('ingreso')}>
+            <LogIn size={16} /> {usuarioActual.rol === 'tecnico' ? 'Mi Panel' : 'Ingreso de Técnico'}
+          </button>
           <button className="header-btn" onClick={() => setModoTV(true)}>
             <Tv size={16} /> Modo TV
           </button>
@@ -1945,11 +1944,9 @@ function App() {
         <button className="header-btn" onClick={() => { cargarDatos(); setMenuAbierto(false); }}>
           <RefreshCw size={16} /> Actualizar
         </button>
-        {usuarioActual.rol !== 'legal' && (
-          <button className="header-btn" onClick={() => { setVista('ingreso'); setMenuAbierto(false); }}>
-            <LogIn size={16} /> {usuarioActual.rol === 'tecnico' ? 'Mi Panel' : 'Ingreso de Técnico'}
-          </button>
-        )}
+        <button className="header-btn" onClick={() => { setVista('ingreso'); setMenuAbierto(false); }}>
+          <LogIn size={16} /> {usuarioActual.rol === 'tecnico' ? 'Mi Panel' : 'Ingreso de Técnico'}
+        </button>
         <button className="header-btn" onClick={() => { setModoTV(true); setMenuAbierto(false); }}>
           <Tv size={16} /> Modo TV
         </button>

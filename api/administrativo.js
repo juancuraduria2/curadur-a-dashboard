@@ -25,10 +25,12 @@ import { CAMPOS_PLANTILLA, CLAVE_PLANTILLAS, PLANTILLAS_POR_DEFECTO, REMITENTES,
 
 const CLAVE_LOG = 'adm:recordatorios:log';
 const CLAVE_CORREOS = 'adm:correos:ultimo';      // último correo manual por radicado|tipo
+// Johana (legal) y Valentina (control) tienen el mismo acceso
+const EQUIPO = ['admin', 'control', 'legal'];
 const TIPOS_CORREO = {
-  faltantes: ['admin', 'legal'], acta: ['admin', 'control'],
-  recordatorio_ldf: ['admin', 'legal'], recordatorio_valla: ['admin', 'legal'],
-  recordatorio_acta: ['admin', 'control'], recordatorio_pagos: ['admin', 'control']
+  faltantes: EQUIPO, acta: EQUIPO,
+  recordatorio_ldf: EQUIPO, recordatorio_valla: EQUIPO,
+  recordatorio_acta: EQUIPO, recordatorio_pagos: EQUIPO
 };
 const ESTADOS_DOC = ['faltante', 'recibido', 'no_aplica'];
 const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -42,6 +44,7 @@ function limpiarItems(items) {
     estado: ESTADOS_DOC.includes(d?.estado) ? d.estado : 'faltante',
     nota: txt(d?.nota, 300),
     condicional: Boolean(d?.condicional),
+    detalle: txt(d?.detalle, 600),
     enRevision: d?.estado === 'recibido' ? false : Boolean(d?.enRevision),
     solicitado: fechaOk(d?.solicitado),
     recibido: d?.estado === 'recibido' ? (fechaOk(d?.recibido) || hoyBogota()) : null

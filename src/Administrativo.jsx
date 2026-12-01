@@ -90,6 +90,7 @@ const STYLES_ADM = `
 .chk-item.recibido .chk-nombre { text-decoration: line-through; color: #90a4ae; }
 .chk-item.no_aplica .chk-nombre { color: #b0bec5; }
 .chk-texto small { display: block; font-size: 12px; color: #90a4ae; margin-top: 3px; }
+.chk-texto small.chk-detalle { color: #90a4ae; line-height: 1.4; }
 .chk-texto small.chk-nota { color: #e65100; }
 .chk-input { width: 100%; margin-top: 6px; padding: 7px 9px; border: 1px solid #ddd; border-radius: 6px; font-size: 13px; }
 .chk-acciones { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
@@ -159,7 +160,7 @@ const AREAS = {
 
 const PESTANAS_POR_ROL = {
   admin: ['resumen', 'ldf', 'actas', 'recordatorios'],
-  legal: ['ldf'],
+  legal: ['ldf', 'actas'],   // Johana: mismo acceso que Valentina, empieza en su área
   control: ['actas', 'ldf']
 };
 
@@ -790,7 +791,7 @@ const resumenDocs = (registro) => {
 const itemsDePlantilla = (plantillas, clave, previos = []) => {
   const porId = Object.fromEntries(previos.map(d => [d.id, d]));
   const base = (plantillas[clave]?.items || []).map(r => ({
-    id: r.id, nombre: r.nombre, condicional: r.condicional,
+    id: r.id, nombre: r.nombre, detalle: r.detalle || '', condicional: r.condicional,
     estado: porId[r.id]?.estado || 'faltante',
     nota: porId[r.id]?.nota || '',
     recibido: porId[r.id]?.recibido || null
@@ -809,7 +810,7 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState(null);
   const [items, setItems] = useState([]);
-  const [plantilla, setPlantilla] = useState('edificacion');
+  const [plantilla, setPlantilla] = useState('construccion');
   const [notaAbierta, setNotaAbierta] = useState(null);
   const [nuevo, setNuevo] = useState('');
   const [estadoGuardado, setEstadoGuardado] = useState('');
@@ -824,7 +825,7 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
   const proyecto = proyectos.find(p => p.radicado === seleccion);
 
   const elegir = (p) => {
-    const clave = p.plantilla || p.plantillaSugerida || 'edificacion';
+    const clave = plantillas[p.plantilla] ? p.plantilla : (p.plantillaSugerida || 'construccion');
     setSeleccion(p.radicado);
     setPlantilla(clave);
     setItems(p.documentos.length ? p.documentos.map(d => ({ ...d })) : itemsDePlantilla(plantillas, clave));
@@ -929,6 +930,10 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
                     {proyecto.ldf?.revisar && <> · <b>revisar fechas en el Excel</b></>}
                     {proyecto.ldf?.fin && <> · LDF el {corta(proyecto.ldf.fin)}</>}
                   </p>
+                  <p className="adm-mini" style={{ marginTop: 4 }}>
+                    Tipo de solicitud en el Excel: <b>{proyecto.modalidad || 'sin dato'}</b>
+                    {proyecto.plantillaSugerida && plantilla !== proyecto.plantillaSugerida && <> · lista sugerida: {plantillas[proyecto.plantillaSugerida]?.nombre}</>}
+                  </p>
                 </div>
                 <select className="adm-select" value={plantilla} onChange={e => cambiarPlantilla(e.target.value)}>
                   {Object.entries(plantillas).map(([k, v]) => <option key={k} value={k}>{v.nombre}</option>)}
@@ -966,6 +971,7 @@ function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo, onPlantilla 
                   </button>
                   <div className="chk-texto" onClick={() => d.estado !== 'no_aplica' && tachar(i)}>
                     <span className="chk-nombre">{d.nombre}</span>
+                    {d.detalle && d.estado === 'faltante' && <small className="chk-detalle">{d.detalle}</small>}
                     {d.estado === 'recibido' && d.recibido && <small>Aportado el {corta(d.recibido)}</small>}
                     {d.estado === 'no_aplica' && <small>No aplica para este proyecto</small>}
                     {d.enRevision && <span className="badge blue" style={{ marginTop: 4, display: 'inline-block' }}>Archivo nuevo del cliente — por revisar</span>}

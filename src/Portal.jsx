@@ -254,6 +254,7 @@ export default function Portal() {
                         <div style={{ flex: 1 }}>
                           <span className="nombre">{d.nombre}</span>
                           {d.aportado && d.fecha && <small>Aportado el {fechaLarga(d.fecha)}</small>}
+                          {!d.aportado && !d.enRevision && d.detalle && <small>{d.detalle}</small>}
                           {!d.aportado && d.enRevision && <small className="revision">Recibimos su archivo. Está en revisión.</small>}
                           {!d.aportado && !d.enRevision && d.nota && <small className="nota">{d.nota}</small>}
                           {!d.aportado && d.archivos.length > 0 && <small>Archivos enviados: {d.archivos.map(a => a.nombre).join(', ')}</small>}

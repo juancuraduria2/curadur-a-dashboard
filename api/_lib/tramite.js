@@ -37,82 +37,188 @@ export async function leerConfig() {
 }
 
 // ---------- Requisitos de legal y debida forma ----------
-// Listas de chequeo basadas en el Decreto 1077 de 2015 (arts. 2.2.6.1.2.1.7 y
-// siguientes) y la Resolución 1025 de 2021 (Formulario Único Nacional).
-// "condicional: true" = requisito que solo aplica en ciertos casos; la persona
-// de legal y debida forma lo puede marcar como "No aplica".
-// Los id son fijos para poder cambiar de plantilla sin perder lo ya marcado.
+// Listas de chequeo por tipo de actuación, tomadas de los documentos de
+// requisitos de la Curaduría (Requisitos para las Licencias, dic. 2026),
+// basados en el Decreto 1077 de 2015 y la Resolución 1025 de 2021.
+// - nombre: lo que ve Johana y el cliente en la lista
+// - detalle: el texto completo del requisito (se muestra debajo, en pequeño)
+// - condicional: solo aplica en ciertos casos; se puede marcar "No aplica"
+// Los id son fijos para poder cambiar de lista sin perder lo ya marcado.
 
-const R = (id, nombre, condicional = false) => ({ id, nombre, condicional });
+const R = (id, nombre, detalle = '', condicional = false) => ({ id, nombre, detalle, condicional });
 
-const GENERALES = [
-  R('fun', 'Formulario Único Nacional diligenciado y firmado'),
-  R('ctl', 'Certificado de tradición y libertad (máx. 1 mes)'),
-  R('ced', 'Cédula del solicitante o certificado de existencia y representación legal (máx. 1 mes)'),
-  R('pod', 'Poder especial, si actúa mediante apoderado', true),
-  R('pre', 'Recibo del impuesto predial'),
-  R('col', 'Relación de direcciones de los predios colindantes'),
-  R('val', 'Fotografía de la valla instalada (5 días hábiles después de radicar)')
+const MES = 'con fecha de expedición no mayor a un mes calendario al momento de la radicación';
+const REQ = {
+  fun: R('fun', 'Formulario Único Nacional diligenciado', 'El formulario único nacional para la solicitud de licencias debidamente diligenciado por el solicitante.'),
+  ctl: R('ctl', 'Certificado de tradición y libertad (máx. 1 mes)', `Copia del certificado de libertad y tradición del inmueble o inmuebles objeto de la solicitud, ${MES}.`),
+  ced: R('ced', 'Documento de identidad o certificado de existencia y representación legal', `Copia del documento de identidad del solicitante (persona natural) o certificado de existencia y representación legal ${MES} (persona jurídica).`),
+  pod: R('pod', 'Poder especial, si actúa mediante apoderado', 'Poder especial debidamente otorgado ante la autoridad competente, con la correspondiente presentación personal.', true),
+  pre: R('pre', 'Impuesto predial del último año', 'Copia del documento o declaración privada del impuesto predial del último año, donde figure la nomenclatura alfanumérica o identificación del predio.'),
+  mat: R('mat', 'Matrículas profesionales y certificaciones de experiencia', 'Copia de la matrícula o tarjeta profesional de los profesionales intervinientes y de las certificaciones o constancias que acrediten su experiencia, cuando se requiera.'),
+  tar: R('tar', 'Copia de la tarjeta profesional', 'Copia de la tarjeta profesional del profesional responsable.'),
+  col: R('col', 'Direcciones de los predios colindantes (en el FUN)', 'La dirección de los predios colindantes al proyecto se debe diligenciar en el formulario único nacional.'),
+  rie: R('rie', 'Estudios detallados de amenaza y riesgo, si aplica', 'Cuando el predio esté en zona de amenaza y/o riesgo medio o alto de origen geotécnico o hidrológico: estudios detallados de amenaza y riesgo por remoción en masa e inundaciones.', true),
+  geo: R('geo', 'Estudio geotécnico y de suelos', 'Copia de los estudios geotécnicos y de suelos, firmados y rotulados por el profesional idóneo.'),
+  top: R('top', 'Plano topográfico georreferenciado (MAGNA SIRGAS)', 'Plano topográfico georreferenciado al marco MAGNA SIRGAS (ICDE – IGAC), firmado por ingeniero topográfico matriculado o topógrafo profesional (Ley 70 de 1979), con área, linderos, reservas, secciones viales, afectaciones y limitaciones urbanísticas amojonadas y con coordenadas.')
+};
+const BASE = [REQ.fun, REQ.ctl, REQ.ced, REQ.pod, REQ.pre, REQ.mat, REQ.col];
+const BASE_SIMPLE = [REQ.fun, REQ.ctl, REQ.ced, REQ.pod, REQ.tar];
+
+const CONSTRUCCION = [
+  ...BASE,
+  R('ph', 'Acta de la propiedad horizontal autorizando las obras, si aplica', 'Copia del acta del órgano competente de la propiedad horizontal (o documento que haga sus veces) autorizando ampliación, adecuación, modificación, reforzamiento estructural o demolición de inmuebles sometidos a PH.', true),
+  R('lan', 'Copia de licencias anteriores, si aplica', 'Cuando se trate de modalidades distintas a obra nueva y se radique ante una autoridad distinta a la que expidió la licencia original.', true),
+  R('bic', 'Aprobación del Ministerio de Cultura, si es bien de interés cultural', 'Aprobación del Ministerio de Cultura o la entidad competente si el inmueble es de interés cultural.', true),
+  R('sos', 'Anexo de construcción sostenible (obra nueva)', 'En la modalidad de obra nueva se debe diligenciar y aportar el anexo de construcción sostenible previsto en la resolución que adopta el FUN.', true),
+  R('est', 'Memorias de cálculo y planos estructurales', 'Memorias de cálculos y planos de los diseños estructurales, firmados y rotulados por el profesional idóneo.'),
+  R('nes', 'Memorias y planos de elementos no estructurales', 'Memorias y planos del diseño de los elementos no estructurales, firmados y rotulados por el profesional idóneo.'),
+  REQ.geo,
+  R('arq', 'Planos arquitectónicos', 'Planos del proyecto arquitectónico, firmados y rotulados por el profesional idóneo.'),
+  R('loc', 'Plano de localización georreferenciado (MAGNA SIRGAS)', 'Con coordenadas Magna Sirgas; debe contener sección vial, nomenclatura vial, linderos del predio y norte.'),
+  R('ri1', 'Memorias y planos firmados por el revisor independiente, si aplica', 'Cuando se requiera revisión independiente de diseños estructurales (art. 15 Ley 400 de 1997, Ley 1796 de 2016, Decreto 945 de 2017): memoria de cálculos y planos estructurales firmados por el revisor independiente.', true),
+  R('ri2', 'Memorial del revisor independiente, si aplica', 'Memorial firmado por el revisor independiente de los diseños estructurales certificando el alcance de la revisión efectuada.', true),
+  R('xes', 'Experiencia del ingeniero estructural y del revisor (5 años o posgrado)', 'El ingeniero estructural y el ingeniero revisor independiente deben acreditar mínimo 5 años de experiencia en diseño estructural o posgrado en estructuras.'),
+  R('xco', 'Experiencia del constructor responsable (3 años)', 'El constructor responsable (ingeniero civil o arquitecto) debe acreditar mínimo 3 años de experiencia en construcción, supervisión o interventoría de edificaciones.'),
+  R('xge', 'Experiencia del ingeniero geotecnista (5 años o posgrado)', 'El ingeniero geotecnista debe acreditar mínimo 5 años de experiencia en diseño geotécnico o posgrado en geotecnia.')
 ];
 
-const PROFESIONALES = [
-  R('mat', 'Matrículas profesionales y certificados de vigencia de los profesionales'),
-  R('exp', 'Certificaciones de experiencia de los profesionales')
+const URBANIZACION = [
+  ...BASE, REQ.top,
+  R('urb', 'Plano del proyecto urbanístico', 'Plano de proyecto urbanístico firmado por un arquitecto con matrícula profesional, responsable del diseño.'),
+  R('ser', 'Certificación de disponibilidad inmediata de servicios públicos', 'Expedida por las empresas de servicios públicos domiciliarios o la autoridad municipal competente.'),
+  REQ.rie
 ];
+
+const PARCELACION = [
+  ...BASE, REQ.top,
+  R('par', 'Plano del proyecto de parcelación', 'Firmado por arquitecto con matrícula profesional, con los predios resultantes amojonados y alinderados, cuadro de áreas, perfil vial y demás exigencias urbanísticas y ambientales.'),
+  R('sep', 'Autorizaciones de servicios públicos y permisos ambientales', 'Copia de las autorizaciones que sustenten la prestación de agua potable y saneamiento básico, y demás autorizaciones y permisos ambientales.'),
+  REQ.rie
+];
+
+const unir = (...listas) => [...new Map(listas.flat().map(r => [r.id, r])).values()];
 
 export const PLANTILLAS = {
-  edificacion: {
-    nombre: 'Edificación (obra nueva, ampliación, modificación, adecuación, demolición)',
-    items: [
-      ...GENERALES,
-      R('arq', 'Planos arquitectónicos firmados'),
-      R('est', 'Planos estructurales y memorias de cálculo firmados'),
-      R('geo', 'Estudio geotécnico y de suelos'),
-      R('nes', 'Memorias de diseño de elementos no estructurales'),
-      ...PROFESIONALES,
-      R('rei', 'Revisión estructural independiente, si aplica', true),
-      R('cop', 'Autorización de la copropiedad (propiedad horizontal), si aplica', true)
-    ]
-  },
+  construccion: { nombre: 'Licencia de construcción', items: CONSTRUCCION },
   reconocimiento: {
-    nombre: 'Reconocimiento de edificación',
+    nombre: 'Reconocimiento de la existencia de una edificación',
     items: [
-      ...GENERALES,
-      R('lev', 'Levantamiento arquitectónico de la construcción firmado'),
-      R('per', 'Peritaje técnico estructural firmado'),
-      R('ant', 'Declaración de la antigüedad de la construcción'),
-      ...PROFESIONALES,
-      R('cop', 'Autorización de la copropiedad (propiedad horizontal), si aplica', true)
+      ...BASE,
+      R('lev', 'Levantamiento arquitectónico de la construcción existente', 'Plano de levantamiento arquitectónico firmado por un arquitecto, responsable legalmente de la veracidad de la información.'),
+      R('per', 'Peritaje técnico estructural', 'Peritaje técnico que determine la estabilidad de la construcción y las obras para disminuir la vulnerabilidad sísmica, firmado por un ingeniero civil matriculado.'),
+      R('ant', 'Declaración de la antigüedad de la construcción', 'Bajo la gravedad de juramento, que se entiende prestada con la presentación de la solicitud.'),
+      R('dt', 'Documento técnico (art. 684 POT, Acuerdo 35 de 2016)', 'Registro fotográfico, uso actual por pisos, edad de la edificación, número de pisos, secciones viales existentes y características especiales; firmado bajo juramento por el propietario y un arquitecto con experiencia no inferior a 2 años.')
     ]
   },
-  urbanizacion: {
-    nombre: 'Urbanización / parcelación',
+  urbanizacion: { nombre: 'Licencia de urbanización', items: URBANIZACION },
+  reurbanizacion: {
+    nombre: 'Licencia de urbanización — reurbanización',
     items: [
-      ...GENERALES,
-      R('top', 'Plano topográfico del predio'),
-      R('urb', 'Planos del proyecto urbanístico firmados'),
-      R('ser', 'Certificación de disponibilidad de servicios públicos'),
-      R('geo', 'Estudio geotécnico y de suelos'),
-      ...PROFESIONALES
+      ...BASE,
+      R('lur', 'Licencia de urbanización y planos aprobados (o acto de legalización)', 'Copia de la licencia de urbanización, sus modificaciones y revalidaciones con los planos urbanísticos aprobados, o los actos de legalización con sus planos.'),
+      R('nur', 'Plano del nuevo proyecto urbanístico', 'Firmado por arquitecto con matrícula vigente, identificando la nueva conformación de áreas públicas y privadas.'),
+      R('toa', 'Plano topográfico con el que se tramitó la licencia o legalización', 'O los planos topográficos posteriores que lo modificaron, si existen.'),
+      REQ.rie
+    ]
+  },
+  urbanizacion_saneamiento: {
+    nombre: 'Licencia de urbanización — saneamiento',
+    items: [
+      ...BASE,
+      R('lsa', 'Licencia de urbanización vencida con planos aprobados', 'Con sus modificaciones y revalidaciones; las obras faltantes no deben superar el 20% del área total de cesiones de la licencia vencida.'),
+      R('j20', 'Certificación bajo juramento: obras faltantes ≤ 20% de las cesiones', 'Suscrita por el solicitante.'),
+      R('pej', 'Plano urbanístico de lo ejecutado y lo que se desarrollará', 'Firmado por arquitecto con matrícula, con cuadro de áreas que diferencie lo ejecutado y lo que se desarrollará.'),
+      R('ces', 'Solicitud de entrega de las áreas de cesión ejecutadas', 'Copia de la solicitud radicada ante las dependencias municipales competentes.'),
+      R('rie', 'Estudios de amenaza y riesgo, si aplica', 'Si se evidencia un incremento en las condiciones de amenaza y riesgo no previstas en la licencia vencida.', true)
+    ]
+  },
+  parcelacion: { nombre: 'Licencia de parcelación', items: PARCELACION },
+  parcelacion_saneamiento: {
+    nombre: 'Licencia de parcelación — saneamiento',
+    items: [
+      ...BASE,
+      R('lsp', 'Licencia de parcelación vencida con planos aprobados', 'Licencia vencida de parcelación y construcción en suelo rural, con modificaciones y revalidaciones; obras faltantes ≤ 20% de las cesiones.'),
+      R('j20', 'Certificación bajo juramento: obras faltantes ≤ 20% de las cesiones', 'Suscrita por el solicitante.'),
+      R('ppa', 'Plano de parcelación de lo ejecutado y lo que se desarrollará', 'Firmado por arquitecto con matrícula, con cuadro de áreas que diferencie lo ejecutado y lo que se desarrollará.')
     ]
   },
   subdivision: {
-    nombre: 'Subdivisión / loteo',
+    nombre: 'Licencia de subdivisión',
     items: [
-      ...GENERALES.filter(r => r.id !== 'val'),
-      R('sub', 'Plano de subdivisión o loteo firmado'),
-      R('top', 'Plano topográfico, si aplica', true),
-      ...PROFESIONALES.slice(0, 1)
+      ...BASE.filter(r => r.id !== 'col'),
+      R('lts', 'Levantamiento topográfico antes y después de la subdivisión', 'Subdivisión rural y urbana: firmado por ingeniero topográfico o topógrafo profesional (Ley 70 de 1979), amojonado, alinderado y con cuadro de áreas.', true),
+      R('rel', 'Planos de reloteo', 'Modalidad reloteo: plano con el que se urbanizaron los predios y plano de los predios resultantes, amojonado, alinderado y con cuadro de áreas.', true)
     ]
-  }
+  },
+  urbanizacion_construccion: { nombre: 'Urbanización y construcción', items: unir(URBANIZACION, CONSTRUCCION) },
+  reconocimiento_construccion: { nombre: 'Reconocimiento y licencia de construcción', items: [] }, // se llena abajo
+  parcelacion_construccion: { nombre: 'Parcelación y construcción', items: unir(PARCELACION, CONSTRUCCION) },
+  revalidacion: {
+    nombre: 'Revalidación',
+    items: [
+      REQ.fun, REQ.ctl, REQ.ced, REQ.pod, REQ.mat,
+      R('cuv', 'Cuadro de áreas de lo ejecutado y lo que se ejecutará', 'Presentado por el constructor o urbanizador.'),
+      R('jur', 'Manifestación bajo juramento del avance de obra (mínimo 50%)', 'Urbanización/parcelación: obras ejecutadas al menos al 50%. Construcción: al menos el 50% de la estructura portante (o de la mitad de las unidades independientes).')
+    ]
+  },
+  prorroga: {
+    nombre: 'Prórroga de licencia',
+    items: [
+      R('spr', 'Solicitud de prórroga (a más tardar 30 días hábiles antes del vencimiento)', 'Debe radicarse con la documentación completa a más tardar 30 días hábiles antes del vencimiento de la licencia.'),
+      R('jio', 'Manifestación bajo juramento de iniciación de obra', 'Por parte del urbanizador o constructor responsable.')
+    ]
+  },
+  ph: {
+    nombre: 'Reglamento de propiedad horizontal',
+    items: [
+      ...BASE_SIMPLE,
+      R('ali', 'Planos de alinderamiento'),
+      R('cdi', 'Cuadro de áreas o proyecto de división'),
+      R('lpa', 'Copia de la licencia y planos, si se radica ante otra autoridad', 'Cuando la solicitud se presente ante una autoridad distinta a la que otorgó la licencia.', true),
+      R('jph', 'Manifestación bajo juramento de obra construida, si la licencia perdió vigencia', 'Manifestación expresa de que la obra aprobada está construida en su totalidad.', true),
+      R('bph', 'Anteproyecto o autorización de intervención, si es bien de interés cultural', '', true)
+    ]
+  },
+  modificacion_planos: {
+    nombre: 'Modificación de planos urbanísticos / legalización',
+    items: [
+      ...BASE_SIMPLE,
+      R('lmp', 'Licencia o acto de legalización con sus planos', 'Copia de la licencia de urbanización (modificaciones, prórroga, revalidación) o del acto de legalización, con los planos. No se exige el acto si la aprobación está contenida en el propio plano.'),
+      R('npu', 'Planos de la nueva propuesta urbanística'),
+      R('ren', 'Plano para renovación urbana, si aplica', 'Debe identificar el área objeto de renovación con base en títulos de propiedad, certificados catastrales de cabida y linderos o sentencias judiciales.', true)
+    ]
+  },
+  cotas: { nombre: 'Ajuste de cotas de áreas', items: [...BASE_SIMPLE, R('pco', 'Copia del plano correspondiente')] },
+  piscinas: { nombre: 'Aprobación de piscinas', items: [...BASE_SIMPLE, R('pdi', 'Planos de diseño y arquitectónicos'), REQ.geo] },
+  tierras: { nombre: 'Movimiento de tierras', items: [...BASE_SIMPLE, REQ.geo] }
 };
 
+PLANTILLAS.reconocimiento_construccion.items = unir(PLANTILLAS.reconocimiento.items, CONSTRUCCION);
+
+// Elige la lista según la columna de tipo de solicitud / modalidad del Excel
 export function plantillaSugerida(modalidad) {
-  const m = String(modalidad || '').toUpperCase();
-  if (m.includes('RECONOC')) return 'reconocimiento';
-  if (m.includes('URBANIZ') || m.includes('PARCEL')) return 'urbanizacion';
-  if (m.includes('SUBDIV') || m.includes('LOTEO')) return 'subdivision';
-  return 'edificacion';
+  const m = String(modalidad || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const tiene = (...p) => p.some(x => m.includes(x));
+  if (tiene('PRORROGA')) return 'prorroga';
+  if (tiene('REVALIDA')) return 'revalidacion';
+  if (tiene('RECONOC')) {
+    return tiene('AMPLIACION', 'ADECUACION', 'REFORZAMIENTO', 'DEMOLICION', 'LICENCIA DE CONSTRUC', 'OBRA NUEVA') || (tiene('MODIFICACION') && !tiene('PLANO'))
+      ? 'reconocimiento_construccion' : 'reconocimiento';
+  }
+  if (tiene('PROPIEDAD HORIZONTAL', 'P.H', 'REGLAMENTO')) return 'ph';
+  if (tiene('PISCINA')) return 'piscinas';
+  if (tiene('MOVIMIENTO DE TIERRA')) return 'tierras';
+  if (tiene('COTA')) return 'cotas';
+  if (tiene('LEGALIZACION') || (tiene('MODIFICACION') && tiene('PLANO'))) return 'modificacion_planos';
+  const construye = tiene('CONSTRUC', 'OBRA NUEVA', 'AMPLIACION', 'ADECUACION', 'DEMOLICION', 'REFORZAMIENTO', 'CERRAMIENTO');
+  if (tiene('PARCELA')) return tiene('SANEAMIENTO') ? 'parcelacion_saneamiento' : construye ? 'parcelacion_construccion' : 'parcelacion';
+  if (tiene('URBANIZA')) {
+    if (tiene('REURBAN')) return 'reurbanizacion';
+    if (tiene('SANEAMIENTO')) return 'urbanizacion_saneamiento';
+    return construye ? 'urbanizacion_construccion' : 'urbanizacion';
+  }
+  if (tiene('SUBDIVI', 'RELOTEO', 'LOTEO')) return 'subdivision';
+  return 'construccion';
 }
 
 // Listado plano para agregar requisitos sueltos

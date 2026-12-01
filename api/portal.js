@@ -245,7 +245,7 @@ export default async (req, res) => {
         requisitos: r.documentos
           .filter(d => d.estado !== 'no_aplica')
           .map(d => ({
-            id: d.id, nombre: d.nombre, aportado: d.estado === 'recibido', fecha: d.recibido || null, nota: d.nota,
+            id: d.id, nombre: d.nombre, detalle: d.detalle || '', aportado: d.estado === 'recibido', fecha: d.recibido || null, nota: d.nota,
             enRevision: Boolean(d.enRevision), archivos: (d.archivos || []).map(a => ({ nombre: a.nombre, fecha: a.fecha }))
           })),
         documentosActualizado: r.documentosActualizado

@@ -1,0 +1,140 @@
+import { verificarToken, puedeAdministrativo } from './_lib/auth.js';
+import { leerProyectos } from './_lib/excel.js';
+import { redis, guardarJSON } from './_lib/redis.js';
+import { hoyBogota, habilesEntre } from './_lib/fechas.js';
+import {
+  CATALOGO_DOCUMENTOS, CLAVE_CONFIG, CLAVE_DOCS_INDICE, CONFIG_POR_DEFECTO,
+  claveDocs, columnasDisponiblesDe, leerConfig, leerDocumentos,
+  normalizarRadicado, resumenProyecto, ESTADOS_FINALES, estadoDe
+} from './_lib/tramite.js';
+import { fechaExcel } from './_lib/fechas.js';
+
+// ============================================
+// MÓDULO ADMINISTRATIVO — API
+// ============================================
+// Acceso: admins y control de términos.
+//
+// GET  /api/administrativo           → proyectos con LDF, vencimientos y documentos + configuración
+// GET  /api/administrativo?log=1     → últimos recordatorios enviados o simulados
+// POST /api/administrativo { accion: 'documentos', radicado, items }  → guarda la lista de documentos
+// POST /api/administrativo { accion: 'config', config }               → guarda la configuración (solo admin)
+
+const CLAVE_LOG = 'adm:recordatorios:log';
+const ESTADOS_DOC = ['faltante', 'recibido'];
+const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const fechaOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
+
+function limpiarItems(items) {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 60).map((d, i) => ({
+    id: txt(d?.id, 40) || `d${Date.now()}${i}`,
+    nombre: txt(d?.nombre, 160),
+    estado: ESTADOS_DOC.includes(d?.estado) ? d.estado : 'faltante',
+    nota: txt(d?.nota, 300),
+    solicitado: fechaOk(d?.solicitado),
+    recibido: d?.estado === 'recibido' ? (fechaOk(d?.recibido) || hoyBogota()) : null
+  })).filter(d => d.nombre);
+}
+
+const listaDias = (arr, def) => {
+  if (!Array.isArray(arr)) return def;
+  const n = [...new Set(arr.map(Number).filter(x => Number.isInteger(x) && x >= 0 && x <= 30))].sort((a, b) => b - a);
+  return n.length ? n.slice(0, 6) : def;
+};
+
+function limpiarConfig(c = {}) {
+  const d = CONFIG_POR_DEFECTO;
+  const entero = (v, min, max, def) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : def; };
+  const copia = txt(c.copiaA, 120);
+  return {
+    metaLdfDias: entero(c.metaLdfDias, 1, 30, d.metaLdfDias),
+    diasValla: entero(c.diasValla, 1, 30, d.diasValla),
+    avisos: {
+      valla: listaDias(c.avisos?.valla, d.avisos.valla),
+      pagos: listaDias(c.avisos?.pagos, d.avisos.pagos),
+      acta: listaDias(c.avisos?.acta, d.avisos.acta)
+    },
+    envioActivo: Boolean(c.envioActivo),
+    copiaA: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(copia) ? copia : ''
+  };
+}
+
+export default async (req, res) => {
+  const auth = verificarToken(req);
+  if (!auth.ok) return res.status(auth.status).json({ success: false, error: auth.error, reason: auth.reason });
+  if (!puedeAdministrativo(auth.usuario)) return res.status(403).json({ success: false, error: 'Sin acceso al módulo administrativo' });
+
+  try {
+    // ---------- Log de recordatorios ----------
+    if (req.method === 'GET' && req.query?.log) {
+      const crudo = (await redis(['LRANGE', CLAVE_LOG, 0, 299])) || [];
+      const log = crudo.map(x => { try { return JSON.parse(x); } catch { return null; } }).filter(Boolean);
+      return res.status(200).json({ success: true, log });
+    }
+
+    // ---------- Datos del módulo ----------
+    if (req.method === 'GET') {
+      const hoy = hoyBogota();
+      const [excel, config] = await Promise.all([leerProyectos({ incluirPrivados: true }), leerConfig()]);
+      const columnasDisponibles = columnasDisponiblesDe(excel.noEncontradas);
+
+      // Proyectos activos + finalizados radicados en el último año (para el histórico de LDF)
+      const relevantes = excel.proyectos.filter(p => {
+        if (!ESTADOS_FINALES.includes(estadoDe(p))) return true;
+        const rad = fechaExcel(p.fechaRadicacion);
+        return rad && habilesEntre(rad, hoy) <= 260;
+      });
+
+      const documentos = await leerDocumentos(relevantes.map(p => p.radicado));
+      const proyectos = relevantes.map(p => resumenProyecto(p, {
+        config, columnasDisponibles, hoy,
+        documentos: documentos[normalizarRadicado(p.radicado)]
+      }));
+
+      const privados = ['solicitante', 'documento', 'correo', 'telefono', 'direccion', 'modalidad', 'fechaLimiteValla', 'fechaAporteValla'];
+      return res.status(200).json({
+        success: true,
+        hoy,
+        config,
+        catalogo: CATALOGO_DOCUMENTOS,
+        proyectos,
+        columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
+        columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
+        correoConfigurado: Boolean(process.env.MAIL_SENDER),
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    // ---------- Guardar ----------
+    if (req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+
+      if (body.accion === 'documentos') {
+        const radicado = normalizarRadicado(body.radicado);
+        if (!radicado || radicado.length > 40) return res.status(400).json({ success: false, error: 'Radicado inválido' });
+        const registro = {
+          items: limpiarItems(body.items),
+          actualizado: new Date().toISOString(),
+          actualizadoPor: auth.usuario.nombre || auth.usuario.username
+        };
+        await guardarJSON(claveDocs(radicado), registro);
+        await redis(['SADD', CLAVE_DOCS_INDICE, radicado]);
+        return res.status(200).json({ success: true, registro });
+      }
+
+      if (body.accion === 'config') {
+        if (auth.usuario.rol !== 'admin') return res.status(403).json({ success: false, error: 'Solo los administradores cambian la configuración' });
+        const config = limpiarConfig(body.config);
+        await guardarJSON(CLAVE_CONFIG, config);
+        return res.status(200).json({ success: true, config });
+      }
+
+      return res.status(400).json({ success: false, error: 'Acción no reconocida' });
+    }
+
+    res.setHeader('Allow', 'GET, POST');
+    return res.status(405).json({ success: false, error: 'Método no permitido' });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+};

@@ -1,0 +1,210 @@
+import React, { useState } from 'react';
+import { Search, FileText, Clock, CheckCircle, AlertTriangle, Calendar, ArrowLeft, Building2 } from 'lucide-react';
+
+// ============================================
+// PORTAL DEL CLIENTE — /consulta
+// ============================================
+// Página pública: el cliente escribe su número de radicado y la cédula o
+// NIT del solicitante, y ve la etapa de su trámite, el tiempo en legal y
+// debida forma, sus próximos vencimientos y los documentos pendientes.
+// Los datos vienen de /api/portal.
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const fechaLarga = (s) => (s ? `${parseInt(s.slice(8, 10), 10)} de ${MESES[parseInt(s.slice(5, 7), 10) - 1]} de ${s.slice(0, 4)}` : '');
+
+function textoDias(d) {
+  if (d < 0) return `Venció hace ${-d} día${d === -1 ? '' : 's'} hábil${d === -1 ? '' : 'es'}`;
+  if (d === 0) return 'Vence hoy';
+  if (d === 1) return 'Vence mañana';
+  return `Faltan ${d} días hábiles`;
+}
+const colorDias = (d) => (d < 0 ? 'rojo' : d <= 2 ? 'rojo' : d <= 5 ? 'amarillo' : 'verde');
+
+const STYLES_PORTAL = `
+.portal { min-height: 100vh; background: #f4f5f7; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #263238; }
+.portal * { box-sizing: border-box; }
+.portal-header { background: #c62828; color: #fff; padding: 18px 20px; }
+.portal-header-inner { max-width: 760px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+.portal-header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+.portal-header p { font-size: 13px; margin: 2px 0 0; opacity: .85; }
+.portal-main { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
+.portal-card { background: #fff; border-radius: 14px; padding: 22px; box-shadow: 0 2px 10px rgba(0,0,0,.05); margin-bottom: 16px; }
+.portal-card h2 { font-size: 17px; margin: 0 0 6px; }
+.portal-card h3 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; color: #37474f; }
+.portal-muted { color: #78909c; font-size: 14px; line-height: 1.5; }
+.portal-form label { display: block; font-size: 13px; font-weight: 600; color: #546e7a; margin: 14px 0 6px; }
+.portal-form input { width: 100%; padding: 13px 14px; border: 1px solid #cfd8dc; border-radius: 10px; font-size: 16px; }
+.portal-form input:focus { outline: none; border-color: #c62828; }
+.portal-btn { width: 100%; margin-top: 18px; background: #c62828; color: #fff; border: none; padding: 14px; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.portal-btn:disabled { opacity: .6; cursor: wait; }
+.portal-btn.sec { background: #eceff1; color: #37474f; width: auto; padding: 10px 16px; margin: 0 0 16px; font-size: 14px; }
+.portal-error { background: #ffebee; color: #b71c1c; padding: 12px 14px; border-radius: 10px; font-size: 14px; margin-top: 14px; }
+.portal-dato { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
+.portal-dato span:first-child { color: #78909c; }
+.portal-dato span:last-child { text-align: right; font-weight: 500; }
+.portal-etapa { background: #fff8e1; border-left: 4px solid #f9a825; padding: 14px; border-radius: 8px; margin-top: 14px; }
+.portal-etapa.final { background: #e8f5e9; border-left-color: #388e3c; }
+.portal-etapa.cerrado { background: #ffebee; border-left-color: #c62828; }
+.portal-etapa strong { display: block; font-size: 16px; margin-bottom: 4px; }
+.portal-linea { display: flex; gap: 4px; margin-top: 18px; }
+.portal-paso { flex: 1; text-align: center; font-size: 11px; color: #90a4ae; }
+.portal-paso .barra { height: 6px; border-radius: 3px; background: #eceff1; margin-bottom: 6px; }
+.portal-paso.hecho .barra { background: #388e3c; }
+.portal-paso.actual .barra { background: #f9a825; }
+.portal-paso.actual { color: #37474f; font-weight: 600; }
+.portal-venc { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; margin-bottom: 8px; }
+.portal-venc.verde { background: #e8f5e9; } .portal-venc.amarillo { background: #fff8e1; } .portal-venc.rojo { background: #ffebee; }
+.portal-venc b { display: block; font-size: 14px; }
+.portal-venc small { color: #607d8b; }
+.portal-venc .dias { font-weight: 700; font-size: 13px; text-align: right; white-space: nowrap; }
+.portal-venc.rojo .dias { color: #c62828; } .portal-venc.amarillo .dias { color: #e65100; } .portal-venc.verde .dias { color: #2e7d32; }
+.portal-doc { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; }
+.portal-doc:last-child { border-bottom: none; }
+.portal-doc small { display: block; color: #78909c; margin-top: 2px; }
+.portal-ldf { display: flex; align-items: center; gap: 16px; }
+.portal-ldf .num { font-size: 36px; font-weight: 700; color: #c62828; line-height: 1; }
+.portal-ldf .num.ok { color: #388e3c; }
+.portal-pie { text-align: center; color: #90a4ae; font-size: 12px; margin-top: 24px; line-height: 1.6; }
+`;
+
+export default function Portal() {
+  const [radicado, setRadicado] = useState('');
+  const [documento, setDocumento] = useState('');
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState('');
+  const [proyecto, setProyecto] = useState(null);
+
+  const consultar = async (e) => {
+    e.preventDefault();
+    setError('');
+    setCargando(true);
+    try {
+      const r = await fetch('/api/portal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ radicado, documento })
+      });
+      const data = await r.json();
+      if (!data.success) setError(data.error || 'No fue posible consultar.');
+      else setProyecto(data.proyecto);
+    } catch {
+      setError('No fue posible conectarse. Revise su conexión e intente de nuevo.');
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  const p = proyecto;
+  const paso = p?.etapa?.paso;
+
+  return (
+    <div className="portal">
+      <style>{STYLES_PORTAL}</style>
+      <header className="portal-header">
+        <div className="portal-header-inner">
+          <Building2 size={28} />
+          <div>
+            <h1>Curaduría Urbana N.° 2 de Pereira</h1>
+            <p>Consulta del estado de su trámite</p>
+          </div>
+        </div>
+      </header>
+
+      <main className="portal-main">
+        {!p && (
+          <div className="portal-card">
+            <h2>Consulte su proyecto</h2>
+            <p className="portal-muted">Escriba el número de radicado y la cédula o NIT del solicitante tal como aparecen en el formulario de radicación.</p>
+            <form className="portal-form" onSubmit={consultar}>
+              <label htmlFor="rad">Número de radicado</label>
+              <input id="rad" value={radicado} onChange={e => setRadicado(e.target.value)} placeholder="Ej.: 66001-2-26-0123" autoComplete="off" required />
+              <label htmlFor="doc">Cédula o NIT del solicitante</label>
+              <input id="doc" value={documento} onChange={e => setDocumento(e.target.value)} inputMode="numeric" placeholder="Sin puntos ni espacios" autoComplete="off" required />
+              <button className="portal-btn" disabled={cargando}>
+                <Search size={18} /> {cargando ? 'Consultando…' : 'Consultar'}
+              </button>
+              {error && <div className="portal-error">{error}</div>}
+            </form>
+          </div>
+        )}
+
+        {p && (
+          <>
+            <button className="portal-btn sec" onClick={() => { setProyecto(null); setDocumento(''); }}>
+              <ArrowLeft size={16} /> Consultar otro radicado
+            </button>
+
+            <div className="portal-card">
+              <h2>Radicado {p.radicado}</h2>
+              {p.solicitante && <div className="portal-dato"><span>Solicitante</span><span>{p.solicitante}</span></div>}
+              {p.modalidad && <div className="portal-dato"><span>Trámite</span><span>{p.modalidad}</span></div>}
+              {p.direccion && <div className="portal-dato"><span>Predio</span><span>{p.direccion}</span></div>}
+              <div className="portal-dato"><span>Fecha de radicación</span><span>{fechaLarga(p.fechaRadicacion)}</span></div>
+
+              <div className={`portal-etapa ${paso === 5 ? 'final' : paso === -1 ? 'cerrado' : ''}`}>
+                <strong>{p.etapa.texto}</strong>
+                <span className="portal-muted">{p.etapa.detalle}</span>
+              </div>
+
+              {paso >= 0 && (
+                <div className="portal-linea">
+                  {p.etapas.map((nombre, i) => (
+                    <div key={nombre} className={`portal-paso ${i < paso || paso === 5 ? 'hecho' : i === paso ? 'actual' : ''}`}>
+                      <div className="barra" />{nombre}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {p.ldf && (
+              <div className="portal-card">
+                <h3><Clock size={18} /> Revisión de legal y debida forma</h3>
+                <div className="portal-ldf">
+                  <div className={`num ${p.ldf.completada ? 'ok' : ''}`}>{p.ldf.dias ?? '—'}</div>
+                  <div className="portal-muted">
+                    {p.ldf.completada
+                      ? <>días hábiles. Su proyecto quedó radicado en legal y debida forma el <b>{fechaLarga(p.ldf.fecha)}</b>.</>
+                      : <>días hábiles desde la radicación. Nuestra meta es completar esta revisión en {p.ldf.meta} días hábiles.</>}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="portal-card">
+              <h3><Calendar size={18} /> Plazos a su cargo</h3>
+              {p.vencimientos.length === 0 && <p className="portal-muted">No tiene plazos pendientes en este momento.</p>}
+              {p.vencimientos.map(v => (
+                <div key={v.tipo} className={`portal-venc ${colorDias(v.diasRestantes)}`}>
+                  <div><b>{v.etiqueta}</b><small>Fecha límite: {fechaLarga(v.limite)}</small></div>
+                  <div className="dias">{textoDias(v.diasRestantes)}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="portal-card">
+              <h3><FileText size={18} /> Documentos pendientes</h3>
+              {p.documentosFaltantes.length === 0 ? (
+                <p className="portal-muted" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <CheckCircle size={18} color="#388e3c" /> No hay documentos pendientes registrados.
+                </p>
+              ) : (
+                p.documentosFaltantes.map((d, i) => (
+                  <div key={i} className="portal-doc">
+                    <AlertTriangle size={18} color="#f57c00" style={{ flexShrink: 0 }} />
+                    <div>{d.nombre}{d.nota && <small>{d.nota}</small>}</div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <p className="portal-pie">
+              Información tomada de nuestro sistema al momento de su consulta.<br />
+              Los días se cuentan en días hábiles. Para cualquier inquietud comuníquese con la Curaduría.
+            </p>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

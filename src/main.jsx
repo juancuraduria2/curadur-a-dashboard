@@ -4,6 +4,8 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 import { Home, Star, Clock, FileText, Users, User, History, TrendingUp, Search, Calendar, AlertTriangle, CheckCircle, Tv, LogIn, LogOut, RefreshCw, ArrowLeft, StickyNote, Trophy, ClipboardList, Inbox, Flame, Send, Eye, EyeOff, Lock, X, Building2, Shield } from 'lucide-react';
 import Finanzas, { puedeVerFinanzas } from './Finanzas.jsx';
 import InformeEquipo, { puedeVerInformeEquipo } from './InformeEquipo.jsx';
+import Administrativo, { puedeVerAdministrativo } from './Administrativo.jsx';
+import Portal from './Portal.jsx';
 
 // ============================================
 // CONFIGURACIÓN
@@ -1991,6 +1993,11 @@ function App() {
             <Users size={16} /> Informe de Equipo
           </button>
         )}
+        {puedeVerAdministrativo(usuarioActual) && (
+          <button className={`nav-btn ${vistaEfectiva === 'administrativo' ? 'active' : ''}`} onClick={() => setVista('administrativo')}>
+            <ClipboardList size={16} /> Administrativo
+          </button>
+        )}
         {puedeVerFinanzas(usuarioActual) && (
           <button className={`nav-btn ${vistaEfectiva === 'finanzas' ? 'active' : ''}`} onClick={() => setVista('finanzas')}>
             <Lock size={16} /> Ingresos y Finanzas
@@ -1999,8 +2006,8 @@ function App() {
       </div>
 
       <div className="content">
-        {loading && vistaEfectiva !== 'finanzas' && <div className="loading">Cargando datos del Excel...</div>}
-        {error && vistaEfectiva !== 'finanzas' && <div className="error-msg">Error: {error}</div>}
+        {loading && !['finanzas', 'administrativo'].includes(vistaEfectiva) && <div className="loading">Cargando datos del Excel...</div>}
+        {error && !['finanzas', 'administrativo'].includes(vistaEfectiva) && <div className="error-msg">Error: {error}</div>}
 
         {!loading && !error && vistaEfectiva === 'dashboard' && (
           <>
@@ -2667,6 +2674,14 @@ function App() {
           />
         )}
 
+        {vistaEfectiva === 'administrativo' && puedeVerAdministrativo(usuarioActual) && (
+          <Administrativo
+            token={token}
+            usuario={usuarioActual}
+            onSesionExpirada={cerrarSesion}
+          />
+        )}
+
         {vistaEfectiva === 'finanzas' && puedeVerFinanzas(usuarioActual) && (
           <Finanzas
             token={token}
@@ -2681,4 +2696,6 @@ function App() {
 }
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-root.render(<App />);
+// /consulta es el portal público para clientes (no pide inicio de sesión)
+const esPortal = window.location.pathname.replace(/\/+$/, '') === '/consulta';
+root.render(esPortal ? <Portal /> : <App />);

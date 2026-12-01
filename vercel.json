@@ -1,4 +1,10 @@
 {
   "buildCommand": "npm install && npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/consulta", "destination": "/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/recordatorios", "schedule": "0 12 * * *" }
+  ]
 }

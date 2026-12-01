@@ -1,5 +1,6 @@
 import { verificarToken, puedeAdministrativo } from './_lib/auth.js';
-import { leerProyectos, tokenGraph } from './_lib/excel.js';
+import { leerProyectos } from './_lib/excel.js';
+import { PORTAL_URL, correoValido, enviarCorreo, escapar } from './_lib/correo.js';
 import { redis } from './_lib/redis.js';
 import { aTextoCorto, esHabil, hoyBogota } from './_lib/fechas.js';
 import {
@@ -59,10 +60,7 @@ function plantillaEtapa({ p, estado }) {
 </table></td></tr></table></body></html>`;
 }
 const claveEnviado = (rad, tipo, limite, dias) => `adm:rec:enviado:${normalizarRadicado(rad)}:${tipo}:${limite}:${dias}`;
-const correoValido = (c) => /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(c);
-const PORTAL_URL = process.env.PORTAL_URL || 'https://curadur-a-dashboard.vercel.app/consulta';
 
-const escapar = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function textoPlazo(dias) {
   if (dias === 0) return 'vence <strong>hoy</strong>';
@@ -92,28 +90,6 @@ function plantillaCorreo({ p, v }) {
 </td></tr>
 <tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Este es un mensaje automático. Si ya realizó el aporte, por favor ignore este correo.</td></tr>
 </table></td></tr></table></body></html>`;
-}
-
-async function enviarCorreo({ para, copiaA, asunto, html }) {
-  const token = await tokenGraph();
-  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(process.env.MAIL_SENDER)}/sendMail`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      message: {
-        subject: asunto,
-        body: { contentType: 'HTML', content: html },
-        toRecipients: [{ emailAddress: { address: para } }],
-        bccRecipients: copiaA ? [{ emailAddress: { address: copiaA } }] : []
-      },
-      saveToSentItems: true
-    })
-  });
-  if (!r.ok) {
-    let detalle = '';
-    try { detalle = (await r.json())?.error?.message || ''; } catch { /* sin cuerpo */ }
-    throw new Error(`Graph ${r.status} ${detalle}`.trim());
-  }
 }
 
 function autorizado(req) {

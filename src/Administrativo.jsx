@@ -19,7 +19,7 @@ export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'contr
 
 const PORTAL_URL = `${typeof window !== 'undefined' ? window.location.origin : ''}/consulta`;
 const corta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
-const TIPOS = { ldf: 'Requisitos LDF', valla: 'Foto de la valla', acta: 'Respuesta al acta', pagos: 'Pagos', etapa: 'Cambio de etapa' };
+const TIPOS = { ldf: 'Requisitos LDF', valla: 'Foto de la valla', acta: 'Respuesta al acta', pagos: 'Pagos', etapa: 'Cambio de etapa', correo_faltantes: 'Faltantes LDF (manual)', correo_acta: 'Acta (manual)' };
 
 const textoDias = (d) => (d < 0 ? `Vencido (${-d} d)` : d === 0 ? 'Hoy' : `${d} d hábiles`);
 const badgeDias = (d) => (d < 0 ? 'red' : d <= 2 ? 'red' : d <= 5 ? 'orange' : 'green');
@@ -71,7 +71,7 @@ const STYLES_ADM = `
 .adm-agregar select { flex: 1; min-width: 220px; }
 .adm-agregar input { flex: 1; min-width: 180px; }
 .adm-btn { background: #c62828; color: white; border: none; padding: 9px 16px; border-radius: 6px; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
-.adm-btn.sec { background: #eceff1; color: #333; }
+.adm-btn.sec { background: #eceff1; color: #333; text-decoration: none; }
 .adm-btn:disabled { opacity: .6; cursor: wait; }
 .adm-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 .adm-form label { font-size: 13px; color: #555; display: flex; flex-direction: column; gap: 6px; }
@@ -123,6 +123,18 @@ const STYLES_ADM = `
 .chk-archivo span { color: #90a4ae; }
 .chk-revision { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .chk-revision .adm-btn { padding: 6px 12px; font-size: 13px; }
+.adm-modal-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 500; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.adm-modal { background: white; border-radius: 14px; padding: 24px; width: 100%; max-width: 720px; max-height: 92vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+.adm-modal h3 { font-size: 17px; margin-bottom: 16px; display: flex; gap: 8px; align-items: center; }
+.adm-campo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #555; margin-bottom: 12px; }
+.adm-campo input, .adm-campo textarea { padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; font-family: inherit; line-height: 1.5; }
+.adm-campo textarea { resize: vertical; }
+.chk-enviar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; }
+.adm-buscar-acta { position: relative; margin-bottom: 14px; }
+.adm-buscar-acta .search-input { width: 100%; }
+.adm-sugerencias { position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #ddd; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.1); z-index: 20; }
+.adm-sugerencias div { padding: 10px 12px; cursor: pointer; font-size: 13px; border-bottom: 1px solid #f2f2f2; }
+.adm-sugerencias div:hover { background: #fafafa; }
 @media (max-width: 900px) { .adm-resumen-areas { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .adm-grid2 { grid-template-columns: 1fr; } .adm-doc { grid-template-columns: 32px 1fr 32px; } .adm-doc .nota { grid-column: 2 / 4; } }
 `;
@@ -196,7 +208,8 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
   if (cargando && !datos) return <div className="loading">Cargando módulo administrativo…</div>;
   if (error && !datos) return <div className="error-msg">Error: {error} <button className="adm-btn sec" onClick={cargar}>Reintentar</button></div>;
 
-  const comunes = { datos, api, onDesist: actualizarDesist };
+  const actualizarCorreo = (clave, registro) => setDatos(d => ({ ...d, correosEnviados: { ...(d.correosEnviados || {}), [clave]: registro } }));
+  const comunes = { datos, api, usuario, onDesist: actualizarDesist, onCorreo: actualizarCorreo };
 
   return (
     <div>
@@ -304,12 +317,12 @@ function Contacto({ v }) {
 }
 
 // Tabla de plazos del cliente. "desdeLabel" muestra la fecha de inicio del plazo.
-function TablaPlazos({ filas, desdeLabel, vacio }) {
+function TablaPlazos({ filas, desdeLabel, vacio, accion }) {
   return (
     <div className="table"><table>
-      <thead><tr><th>Radicado</th><th>Solicitante</th>{desdeLabel && <th>{desdeLabel}</th>}<th>Fecha límite</th><th>Faltan</th><th>Contacto</th></tr></thead>
+      <thead><tr><th>Radicado</th><th>Solicitante</th>{desdeLabel && <th>{desdeLabel}</th>}<th>Fecha límite</th><th>Faltan</th><th>Contacto</th>{accion && <th></th>}</tr></thead>
       <tbody>
-        {filas.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#888' }}>{vacio || 'Nada en este filtro.'}</td></tr>}
+        {filas.length === 0 && <tr><td colSpan={7} style={{ textAlign: 'center', color: '#888' }}>{vacio || 'Nada en este filtro.'}</td></tr>}
         {filas.map((v, i) => (
           <tr key={`${v.p.radicado}-${v.tipo}-${i}`}>
             <td><b>{v.p.radicado}</b><div className="adm-mini">{v.p.estadoLabel}</div></td>
@@ -318,6 +331,7 @@ function TablaPlazos({ filas, desdeLabel, vacio }) {
             <td>{corta(v.limite)}{v.ampliacion && <div><span className="badge purple">con ampliación +15</span></div>}</td>
             <td><span className={`badge ${badgeDias(v.diasRestantes)}`}>{textoDias(v.diasRestantes)}</span></td>
             <td><Contacto v={v} /></td>
+            {accion && <td>{accion(v)}</td>}
           </tr>
         ))}
       </tbody>
@@ -397,6 +411,115 @@ function Desistimientos({ datos, api, onDesist, tipos }) {
 }
 
 // ============================================
+// CORREOS PRELLENADOS (faltantes de LDF y acta de observaciones)
+// ============================================
+// El texto se arma solo con la información del sistema; la persona lo revisa,
+// puede ajustarlo y lo envía con un clic desde el buzón de la Curaduría.
+
+const fechaLarga = (s) => {
+  if (!s) return '';
+  const M = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  return `${parseInt(s.slice(8, 10), 10)} de ${M[parseInt(s.slice(5, 7), 10) - 1]} de ${s.slice(0, 4)}`;
+};
+const saludo = (p) => `${p.solicitante ? `Señor(a) ${p.solicitante}` : 'Señor(a) solicitante'}:`;
+const firma = (usuario, area) => `Cordialmente,\n\n${usuario?.nombre || ''}\n${area}\nCuraduría Urbana N.° 2 de Pereira`;
+
+function textoFaltantes(p, items, usuario) {
+  const aplicables = items.filter(d => d.estado !== 'no_aplica');
+  const faltan = aplicables.filter(d => d.estado !== 'recibido');
+  const listos = aplicables.length - faltan.length;
+  const v = p.vencimientos.find(x => x.tipo === 'ldf');
+  return [
+    saludo(p),
+    `Revisamos la documentación de su solicitud con radicado ${p.radicado}. Para radicarla en legal y debida forma y continuar con el trámite, hace falta aportar lo siguiente:`,
+    faltan.map(d => `• ${d.nombre}${d.nota ? ` — ${d.nota}` : ''}`).join('\n'),
+    listos ? `Ya recibimos ${listos} de ${aplicables.length} requisitos.` : null,
+    v ? `Tiene plazo hasta el ${fechaLarga(v.limite)} (${v.diasRestantes} días hábiles) para completar los requisitos. Si el plazo vence sin completarlos, la solicitud puede entenderse desistida.` : null,
+    `Puede subir los documentos directamente en ${PORTAL_URL} ingresando con su número de radicado y la cédula o NIT del solicitante. Allí también puede ver en todo momento qué le falta.`,
+    firma(usuario, 'Legal y debida forma')
+  ].filter(Boolean).join('\n\n');
+}
+
+function textoActa(p, usuario, config) {
+  const v = p.vencimientos.find(x => x.tipo === 'acta');
+  return [
+    saludo(p),
+    `Le informamos que la revisión técnica del proyecto con radicado ${p.radicado} generó las siguientes observaciones, que deben ser atendidas para continuar con el trámite:`,
+    '[PEGUE AQUÍ LAS OBSERVACIONES DE LA BITÁCORA]',
+    v
+      ? `Tiene plazo hasta el ${fechaLarga(v.limite)} para dar respuesta (${config.diasActa} días hábiles desde la notificación${v.ampliacion ? `, incluida la ampliación de ${config.diasAmpliacionActa} días` : ''}).`
+      : `Tiene ${config.diasActa} días hábiles a partir de la notificación para dar respuesta.`,
+    v?.ampliacion ? null : `Si necesita más tiempo, puede solicitar por escrito una ampliación de ${config.diasAmpliacionActa} días hábiles antes de que venza el plazo. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.`,
+    `Puede consultar el estado de su proyecto en ${PORTAL_URL} con su número de radicado y la cédula o NIT del solicitante.`,
+    firma(usuario, 'Control de términos')
+  ].filter(Boolean).join('\n\n');
+}
+
+function CorreoModal({ p, tipo, asuntoInicial, textoInicial, api, onEnviado, onCerrar }) {
+  const [para, setPara] = useState(String(p.correo || '').split(/[;,\s]+/)[0] || '');
+  const [asunto, setAsunto] = useState(asuntoInicial);
+  const [texto, setTexto] = useState(textoInicial);
+  const [estado, setEstado] = useState('');
+  const pendienteBitacora = texto.includes('[PEGUE AQUÍ');
+
+  const enviar = async () => {
+    setEstado('enviando');
+    try {
+      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'enviarCorreo', tipo, radicado: p.radicado, para, asunto, texto }) });
+      onEnviado(r.clave, r.registro);
+      setEstado('ok');
+    } catch (e) {
+      setEstado(e.message.includes('no está configurado') ? 'sin_buzon' : `Error: ${e.message}`);
+    }
+  };
+
+  return (
+    <div className="adm-modal-fondo" onClick={onCerrar}>
+      <div className="adm-modal" onClick={e => e.stopPropagation()}>
+        <h3><Mail size={18} /> {tipo === 'acta' ? 'Enviar acta de observaciones' : 'Enviar faltantes al cliente'} — {p.radicado}</h3>
+        {estado === 'ok' ? (
+          <>
+            <div className="adm-ok">Correo enviado a <b>{para}</b>.</div>
+            <button className="adm-btn" onClick={onCerrar}>Cerrar</button>
+          </>
+        ) : (
+          <>
+            <label className="adm-campo">Para
+              <input value={para} onChange={e => setPara(e.target.value)} placeholder="correo@cliente.com" />
+            </label>
+            <label className="adm-campo">Asunto
+              <input value={asunto} onChange={e => setAsunto(e.target.value)} />
+            </label>
+            <label className="adm-campo">Mensaje <span className="adm-mini">(puede editarlo antes de enviar)</span>
+              <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={16} />
+            </label>
+            {pendienteBitacora && <div className="adm-aviso" style={{ margin: '0 0 12px' }}>Reemplace el texto entre corchetes por las observaciones de la bitácora antes de enviar.</div>}
+            {estado === 'sin_buzon' && (
+              <div className="adm-aviso" style={{ margin: '0 0 12px' }}>
+                El envío automático aún no está activo. Mientras tanto puede abrirlo en Outlook o copiar el texto.
+                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                  <a className="adm-btn sec" href={`mailto:${para}?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(texto)}`}>Abrir en Outlook</a>
+                  <button className="adm-btn sec" onClick={() => navigator.clipboard?.writeText(texto)}>Copiar texto</button>
+                </div>
+              </div>
+            )}
+            {estado.startsWith('Error') && <p className="error-msg" style={{ margin: '0 0 12px' }}>{estado}</p>}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button className="adm-btn sec" onClick={onCerrar}>Cancelar</button>
+              <button className="adm-btn" onClick={enviar} disabled={estado === 'enviando' || pendienteBitacora || !para}>
+                <Send size={15} /> {estado === 'enviando' ? 'Enviando…' : 'Enviar correo'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const textoEnviado = (registro) => registro ? `Enviado el ${new Date(registro.fecha).toLocaleDateString('es-CO')} por ${registro.por}` : '';
+
+// ============================================
 // 1. RESUMEN (administradores)
 // ============================================
 
@@ -452,10 +575,24 @@ function Resumen({ datos, irA }) {
 // 3. ACTAS Y PAGOS — Valentina
 // ============================================
 
-function ActasPagos({ datos, api, onDesist }) {
+function ActasPagos({ datos, api, usuario, onDesist, onCorreo }) {
   const { proyectos, config } = datos;
   const [rangoActas, setRangoActas] = useState('todos');
   const [rangoPagos, setRangoPagos] = useState('todos');
+  const [redactar, setRedactar] = useState(null);
+  const [buscarActa, setBuscarActa] = useState('');
+  const coincidencias = buscarActa.trim().length >= 3
+    ? proyectos.filter(p => !['EXPEDIDO', 'NEGADO', 'DESISTIDO'].includes(p.estado) && `${p.radicado} ${p.solicitante}`.toLowerCase().includes(buscarActa.toLowerCase())).slice(0, 6)
+    : [];
+  const botonActa = (v) => {
+    const reg = datos.correosEnviados?.[`${v.p.radicado.toUpperCase().replace(/\s+/g, '')}|acta`];
+    return (
+      <div>
+        <button className="adm-icon-btn" onClick={() => setRedactar(v.p)}><Send size={14} /> Enviar acta</button>
+        {reg && <div className="adm-mini" style={{ marginTop: 4 }}>{textoEnviado(reg)}</div>}
+      </div>
+    );
+  };
   const actas = plazosDe(proyectos, ['acta']);
   const pagos = plazosDe(proyectos, ['pagos']);
   const vigentes = (f) => f.filter(v => v.diasRestantes >= 0);
@@ -479,7 +616,23 @@ function ActasPagos({ datos, api, onDesist }) {
       <div className="adm-section">
         <h3><FileText size={18} /> Actas de observaciones</h3>
         <Chips opciones={OPC} valor={rangoActas} onCambio={setRangoActas} />
-        <TablaPlazos filas={filtrar(actas, rangoActas)} desdeLabel="Notificada" vacio="No hay actas en este filtro." />
+        <div className="adm-buscar-acta">
+          <input className="search-input" placeholder="Enviar acta de otro radicado: escriba el número o el solicitante" value={buscarActa} onChange={e => setBuscarActa(e.target.value)} />
+          {coincidencias.length > 0 && (
+            <div className="adm-sugerencias">
+              {coincidencias.map(p => (
+                <div key={p.radicado} onClick={() => { setRedactar(p); setBuscarActa(''); }}><b>{p.radicado}</b> · {p.solicitante || 'Sin nombre'} · {p.estadoLabel}</div>
+              ))}
+            </div>
+          )}
+        </div>
+        <TablaPlazos filas={filtrar(actas, rangoActas)} desdeLabel="Notificada" vacio="No hay actas en este filtro." accion={botonActa} />
+        {redactar && (
+          <CorreoModal p={redactar} tipo="acta" api={api}
+            asuntoInicial={`Acta de observaciones — radicado ${redactar.radicado}`}
+            textoInicial={textoActa(redactar, usuario, config)}
+            onEnviado={onCorreo} onCerrar={() => setRedactar(null)} />
+        )}
       </div>
 
       <div className="adm-section">
@@ -529,10 +682,11 @@ const itemsDePlantilla = (plantillas, clave, previos = []) => {
   return [...base, ...propios];
 };
 
-function Ldf({ datos, api, onGuardado, onDesist }) {
+function Ldf({ datos, api, usuario, onGuardado, onDesist, onCorreo }) {
   const { proyectos, config, plantillas, hoy } = datos;
   const [filtro, setFiltro] = useState('ldf');
   const [devolviendo, setDevolviendo] = useState(null);
+  const [redactando, setRedactando] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState(null);
   const [items, setItems] = useState([]);
@@ -667,6 +821,21 @@ function Ldf({ datos, api, onGuardado, onDesist }) {
                 {completo && <span className="badge green">Completo</span>}
               </div>
               <div className="chk-barra"><div style={{ width: `${aplicables.length ? (listos / aplicables.length) * 100 : 0}%` }} /></div>
+
+              <div className="chk-enviar">
+                <button className="adm-btn" disabled={completo || !aplicables.length} onClick={() => setRedactando(true)}>
+                  <Mail size={15} /> Enviar faltantes al cliente
+                </button>
+                <span className="adm-mini">
+                  {textoEnviado(datos.correosEnviados?.[`${proyecto.radicado.toUpperCase().replace(/\s+/g, '')}|faltantes`]) || 'El correo se arma solo con lo que está sin tachar.'}
+                </span>
+              </div>
+              {redactando && (
+                <CorreoModal p={proyecto} tipo="faltantes" api={api}
+                  asuntoInicial={`Documentos pendientes — radicado ${proyecto.radicado}`}
+                  textoInicial={textoFaltantes(proyecto, items, usuario)}
+                  onEnviado={onCorreo} onCerrar={() => setRedactando(false)} />
+              )}
 
               {items.map((d, i) => (
                 <div key={d.id} className={`chk-item ${d.estado}`}>

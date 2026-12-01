@@ -9,6 +9,7 @@ import {
   CLAVE_DESIST, ESTADOS_DESIST, claveDesist, leerDesistimientos
 } from './_lib/tramite.js';
 import { fechaExcel } from './_lib/fechas.js';
+import { buzonConfigurado, correoValido, enviarCorreo, textoACorreo } from './_lib/correo.js';
 
 // ============================================
 // MÓDULO ADMINISTRATIVO — API
@@ -22,6 +23,8 @@ import { fechaExcel } from './_lib/fechas.js';
 // POST /api/administrativo { accion: 'config', config }               → guarda la configuración (solo admin)
 
 const CLAVE_LOG = 'adm:recordatorios:log';
+const CLAVE_CORREOS = 'adm:correos:ultimo';      // último correo manual por radicado|tipo
+const TIPOS_CORREO = { faltantes: ['admin', 'legal'], acta: ['admin', 'control'] };
 const ESTADOS_DOC = ['faltante', 'recibido', 'no_aplica'];
 const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const fechaOk = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? v : null);
@@ -93,10 +96,15 @@ export default async (req, res) => {
         return rad && habilesEntre(rad, hoy) <= 260;
       });
 
-      const [documentos, desistimientos] = await Promise.all([
+      const [documentos, desistimientos, correosPlano] = await Promise.all([
         leerDocumentos(relevantes.map(p => p.radicado)),
-        leerDesistimientos()
+        leerDesistimientos(),
+        redis(['HGETALL', CLAVE_CORREOS])
       ]);
+      const correosEnviados = {};
+      for (let i = 0; i < (correosPlano || []).length; i += 2) {
+        try { correosEnviados[correosPlano[i]] = JSON.parse(correosPlano[i + 1]); } catch { /* ignorar */ }
+      }
       const proyectos = relevantes.map(p => resumenProyecto(p, {
         config, columnasDisponibles, hoy,
         documentos: documentos[normalizarRadicado(p.radicado)]
@@ -111,6 +119,7 @@ export default async (req, res) => {
         plantillas: PLANTILLAS,
         proyectos,
         desistimientos,
+        correosEnviados,
         columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
         columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
         correoConfigurado: Boolean(process.env.MAIL_SENDER),
@@ -161,6 +170,32 @@ export default async (req, res) => {
         const registro = { estado, fecha: hoyBogota(), por: auth.usuario.nombre || auth.usuario.username, nota: txt(body.nota, 200) };
         await redis(['HSET', CLAVE_DESIST, clave, JSON.stringify(registro)]);
         return res.status(200).json({ success: true, clave, registro });
+      }
+
+      // Correo redactado (prellenado) por Johana o Valentina y enviado desde el buzón de la Curaduría
+      if (body.accion === 'enviarCorreo') {
+        const tipo = TIPOS_CORREO[body.tipo] ? body.tipo : null;
+        if (!tipo) return res.status(400).json({ success: false, error: 'Tipo de correo inválido' });
+        if (!TIPOS_CORREO[tipo].includes(auth.usuario.rol)) return res.status(403).json({ success: false, error: 'Sin permiso para este correo' });
+        const radicado = normalizarRadicado(body.radicado);
+        const para = txt(body.para, 120);
+        const asunto = txt(body.asunto, 200);
+        const texto = String(body.texto || '').slice(0, 30000);
+        if (!radicado || !correoValido(para) || !asunto || texto.trim().length < 20) {
+          return res.status(400).json({ success: false, error: 'Revise el destinatario, el asunto y el texto del correo' });
+        }
+        if (!buzonConfigurado()) {
+          return res.status(409).json({ success: false, codigo: 'sin_buzon', error: 'El buzón de la Curaduría aún no está configurado para enviar correos' });
+        }
+        const config = await leerConfig();
+        await enviarCorreo({ para, asunto, html: textoACorreo(texto), copiaA: config.copiaA });
+        const registro = { fecha: new Date().toISOString(), por: auth.usuario.nombre || auth.usuario.username, para };
+        await redis(['HSET', CLAVE_CORREOS, `${radicado}|${tipo}`, JSON.stringify(registro)]);
+        await redis(['LPUSH', CLAVE_LOG, JSON.stringify({
+          fecha: registro.fecha, radicado, tipo: tipo === 'acta' ? 'correo_acta' : 'correo_faltantes', correo: para,
+          canal: 'correo', resultado: 'enviado', origen: 'manual', por: registro.por, limite: null, diasRestantes: null, solicitante: ''
+        })]);
+        return res.status(200).json({ success: true, clave: `${radicado}|${tipo}`, registro });
       }
 
       if (body.accion === 'config') {

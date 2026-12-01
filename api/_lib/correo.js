@@ -1,4 +1,4 @@
-import { tokenGraph } from './excel.js';
+import { olvidarTokenGraph, tokenGraph } from './excel.js';
 
 // ============================================
 // CORREO (Microsoft Graph sendMail)
@@ -27,7 +27,8 @@ export const escapar = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '
 
 export const correoValido = (c) => /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(String(c || ''));
 
-export async function enviarCorreo({ de, para, copiaA, responderA, asunto, html }) {
+export async function enviarCorreo(opciones, reintento = true) {
+  const { de, para, copiaA, responderA, asunto, html } = opciones;
   const token = await tokenGraph();
   const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(de)}/sendMail`, {
     method: 'POST',
@@ -48,6 +49,8 @@ export async function enviarCorreo({ de, para, copiaA, responderA, asunto, html 
     let codigo = '';
     try { const e = (await r.json())?.error; detalle = e?.message || ''; codigo = e?.code || ''; } catch { /* sin cuerpo */ }
     if (r.status === 403 || codigo === 'ErrorAccessDenied' || /Access is denied|Authorization_RequestDenied/i.test(detalle)) {
+      // Puede ser un token emitido antes de conceder Mail.Send: se pide uno nuevo una vez
+      if (reintento) { olvidarTokenGraph(); return enviarCorreo(opciones, false); }
       const err = new Error(MENSAJE_SIN_PERMISO);
       err.sinPermiso = true;
       throw err;

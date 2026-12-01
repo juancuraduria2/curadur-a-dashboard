@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { leerProyectos, sitioId, tokenGraph } from './_lib/excel.js';
+import { leerProyectos, olvidarTokenGraph, sitioId, tokenGraph } from './_lib/excel.js';
 import { redis, leerJSON, guardarJSON } from './_lib/redis.js';
 import { hoyBogota } from './_lib/fechas.js';
 import {
@@ -105,15 +105,16 @@ async function iniciarCarga(body, radicado, res) {
 
   const carpeta = `Portal clientes/${radicado.replace(/[^A-Z0-9-]/g, '_')}`;
   const ruta = `${carpeta}/${req.id} - ${nombre}`;
-  const token = await tokenGraph();
-  const r = await fetch(
+  const crearSesion = async () => fetch(
     `https://graph.microsoft.com/v1.0/sites/${await sitioId()}/drive/root:/${encodeURI(ruta)}:/createUploadSession`,
     {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${await tokenGraph()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'rename' } })
     }
   );
+  let r = await crearSesion();
+  if (r.status === 403 || r.status === 401) { olvidarTokenGraph(); r = await crearSesion(); } // token anterior al permiso
   const sesion = await r.json();
   if (!sesion.uploadUrl) {
     console.error('createUploadSession', r.status, JSON.stringify(sesion).slice(0, 300));

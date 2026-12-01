@@ -166,6 +166,10 @@ export function detectarColumnas(encabezados, definiciones) {
 
 let tokenCache = { valor: null, expira: 0 };
 
+// Descarta el token guardado (p. ej. después de conceder permisos nuevos en Azure,
+// un token viejo no los trae)
+export function olvidarTokenGraph() { tokenCache = { valor: null, expira: 0 }; }
+
 export async function tokenGraph() {
   if (tokenCache.valor && Date.now() < tokenCache.expira) return tokenCache.valor;
   const r = await fetch(

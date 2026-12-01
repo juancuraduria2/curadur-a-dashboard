@@ -10,15 +10,16 @@ import {
 // ============================================
 // PORTAL DEL CLIENTE — API PÚBLICA
 // ============================================
-// POST /api/portal { radicado, documento }
-// El cliente consulta su proyecto con el número de radicado y la cédula o
-// NIT del solicitante. Solo devuelve información del propio trámite y
+// POST /api/portal { radicado, solicitante }
+// El cliente consulta su proyecto con el número de radicado y el nombre del
+// solicitante tal como aparece en el Excel (no tiene que ser exacto: se ignoran
+// tildes, mayúsculas y el orden, y basta con dos palabras del nombre). Solo devuelve información del propio trámite y
 // nunca datos internos (nombres de revisores, notas internas, contacto).
 //
 // Protección: máximo 10 consultas fallidas por IP cada 15 minutos.
 //
 // CARGA DE DOCUMENTOS (el cliente sube lo que le falta):
-// 1. POST { accion: 'iniciarCarga', radicado, documento, requisitoId, nombre, tamano }
+// 1. POST { accion: 'iniciarCarga', radicado, solicitante, requisitoId, nombre, tamano }
 //    → crea una sesión de carga en SharePoint (carpeta "Portal clientes/<radicado>")
 //      y devuelve un token de un solo uso.
 // 2. POST /api/portal?carga=<token>&inicio=<byte>  (cuerpo binario, partes de 3,75 MB)
@@ -139,14 +140,6 @@ async function proyectosEnCache() {
   return datos;
 }
 
-// Compara la cédula/NIT escrita con la del Excel (ignora puntos, guiones y dígito de verificación)
-function documentoCoincide(escrito, enExcel) {
-  const a = soloDigitos(escrito);
-  const b = soloDigitos(enExcel);
-  if (a.length < 5 || b.length < 5) return false;
-  return a === b || a === b.slice(0, -1) || a.slice(0, -1) === b;
-}
-
 // Radicado escrito por el cliente vs. el del Excel: se compara igual o solo por dígitos
 // (p. ej. "260319" = "26-0319"), siempre que tenga al menos 5 dígitos.
 function mismoRadicado(escrito, enExcel) {
@@ -154,6 +147,20 @@ function mismoRadicado(escrito, enExcel) {
   if (a === b) return true;
   const da = soloDigitos(a), db = soloDigitos(b);
   return da.length >= 5 && da === db;
+}
+
+// Nombre escrito por el cliente vs. el del Excel. Se comparan palabras sin tildes:
+// todas las palabras escritas (de 2 letras o más) deben estar en el nombre del Excel
+// y deben ser al menos 2 (o el nombre completo si en el Excel tiene una sola palabra).
+const palabras = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toUpperCase().replace(/[^A-Z0-9Ñ ]/g, ' ').split(/\s+/).filter(w => w.length >= 2);
+const RELLENO = new Set(['DE', 'DEL', 'LA', 'LAS', 'LOS', 'Y', 'SAS', 'S', 'A', 'LTDA', 'SA']);
+function nombreCoincide(escrito, enExcel) {
+  const excel = new Set(palabras(enExcel));
+  const dichas = palabras(escrito).filter(w => !RELLENO.has(w));
+  const necesarias = Math.min(2, [...excel].filter(w => !RELLENO.has(w)).length);
+  if (!excel.size || dichas.length < Math.max(1, necesarias)) return false;
+  return dichas.every(w => excel.has(w));
 }
 
 const ipDe = (req) => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'desconocida').split(',')[0].trim();
@@ -176,29 +183,29 @@ export default async (req, res) => {
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const radicado = normalizarRadicado(body.radicado).slice(0, 40);
-    const documento = String(body.documento || '').slice(0, 30);
-    if (!radicado || soloDigitos(documento).length < 5) {
-      return res.status(400).json({ success: false, error: 'Escriba el número de radicado y la cédula o NIT del solicitante.' });
+    const solicitante = String(body.solicitante || '').slice(0, 120);
+    if (!radicado || palabras(solicitante).length < 1) {
+      return res.status(400).json({ success: false, error: 'Escriba el número de radicado y el nombre del solicitante.' });
     }
 
     const excel = await proyectosEnCache();
     const p = excel.proyectos.find(x => mismoRadicado(radicado, x.radicado));
 
-    if (p && soloDigitos(p.documento).length < 5) {
-      console.log('portal: radicado sin cédula/NIT en el Excel', radicado, 'columna documento encontrada:', !excel.noEncontradas.includes('documento'));
+    if (p && !palabras(p.solicitante).length) {
+      console.log('portal: radicado sin nombre de solicitante en el Excel', radicado);
       return res.status(404).json({
         success: false,
-        error: 'Este radicado todavía no tiene registrada la cédula o NIT del solicitante. Comuníquese con la Curaduría para habilitar la consulta.'
+        error: 'Este radicado todavía no tiene registrado el nombre del solicitante. Comuníquese con la Curaduría para habilitar la consulta.'
       });
     }
 
-    if (!p || !documentoCoincide(documento, p.documento)) {
-      console.log('portal: consulta fallida', radicado, p ? 'documento no coincide' : 'radicado no encontrado', `(${excel.proyectos.length} proyectos leídos)`);
+    if (!p || !nombreCoincide(solicitante, p.solicitante)) {
+      console.log('portal: consulta fallida', radicado, p ? 'nombre no coincide' : 'radicado no encontrado', `(${excel.proyectos.length} proyectos leídos)`);
       await redis(['INCR', claveIp]);
       await redis(['EXPIRE', claveIp, VENTANA_SEG]);
       return res.status(404).json({
         success: false,
-        error: 'No encontramos un proyecto con ese radicado y documento. Verifique los datos o comuníquese con la Curaduría.'
+        error: 'No encontramos un proyecto con ese radicado y nombre. Escriba el nombre del solicitante como aparece en el formulario de radicación, o comuníquese con la Curaduría.'
       });
     }
 
@@ -232,7 +239,8 @@ export default async (req, res) => {
           plazo: config.plazoLdfDias,
           limite: r.ldf.limite
         } : null,
-        vencimientos: r.vencimientos,
+        vencimientos: r.vencimientos.map(v => v.tipo === 'acta' && !v.ampliacion && v.diasRestantes >= 0
+          ? { ...v, formato: '/formatos/solicitud-ampliacion-terminos.pdf' } : v),
         checklist: r.checklist,
         requisitos: r.documentos
           .filter(d => d.estado !== 'no_aplica')

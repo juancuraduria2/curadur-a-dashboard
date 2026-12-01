@@ -28,7 +28,7 @@ export const escapar = (s) => String(s || '').replace(/[&<>"']/g, c => ({ '&': '
 export const correoValido = (c) => /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(String(c || ''));
 
 export async function enviarCorreo(opciones, reintento = true) {
-  const { de, para, copiaA, responderA, asunto, html } = opciones;
+  const { de, para, copiaA, responderA, asunto, html, adjuntos = [] } = opciones;
   const token = await tokenGraph();
   const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(de)}/sendMail`, {
     method: 'POST',
@@ -39,7 +39,10 @@ export async function enviarCorreo(opciones, reintento = true) {
         body: { contentType: 'HTML', content: html },
         toRecipients: [{ emailAddress: { address: para } }],
         bccRecipients: copiaA ? [{ emailAddress: { address: copiaA } }] : [],
-        replyTo: responderA ? [{ emailAddress: { address: responderA } }] : []
+        replyTo: responderA ? [{ emailAddress: { address: responderA } }] : [],
+        attachments: adjuntos.map(a => ({
+          '@odata.type': '#microsoft.graph.fileAttachment', name: a.nombre, contentType: a.tipo, contentBytes: a.base64
+        }))
       },
       saveToSentItems: true
     })
@@ -110,7 +113,7 @@ Ya recibimos {recibidos} de {total} requisitos.
 
 Tiene plazo hasta el {fecha_limite} ({dias_restantes} días hábiles) para completar los requisitos. Si el plazo vence sin completarlos, la solicitud puede entenderse desistida.
 
-Puede subir los documentos directamente en {portal} ingresando con su número de radicado y la cédula o NIT del solicitante. Allí también puede ver en todo momento qué le falta.
+Puede subir los documentos directamente en {portal} ingresando con su número de radicado y el nombre del solicitante. Allí también puede ver en todo momento qué le falta.
 
 {firma}`
   },
@@ -124,7 +127,7 @@ Le informamos que la revisión técnica del proyecto con radicado {radicado} gen
 
 Tiene plazo hasta el {fecha_limite} para dar respuesta. Si el plazo vence sin respuesta, la solicitud puede entenderse desistida.
 
-Puede consultar el estado de su proyecto en {portal} con su número de radicado y la cédula o NIT del solicitante.
+Puede consultar el estado de su proyecto en {portal} con su número de radicado y el nombre del solicitante.
 
 {firma}`
   }

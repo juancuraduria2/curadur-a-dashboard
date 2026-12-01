@@ -4,8 +4,8 @@ import { Search, FileText, Clock, CheckCircle, Calendar, ArrowLeft, Building2, U
 // ============================================
 // PORTAL DEL CLIENTE — /consulta
 // ============================================
-// Página pública: el cliente escribe su número de radicado y la cédula o
-// NIT del solicitante, y ve la etapa de su trámite, el tiempo en legal y
+// Página pública: el cliente escribe su número de radicado y el nombre
+// del solicitante, y ve la etapa de su trámite, el tiempo en legal y
 // debida forma, sus próximos vencimientos y los documentos pendientes.
 // Los datos vienen de /api/portal.
 
@@ -55,6 +55,7 @@ const STYLES_PORTAL = `
 .portal-paso.actual { color: #37474f; font-weight: 600; }
 .portal-venc { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; margin-bottom: 8px; }
 .portal-venc.verde { background: #e8f5e9; } .portal-venc.amarillo { background: #fff8e1; } .portal-venc.rojo { background: #ffebee; }
+.portal-formato { display: inline-block; margin-top: 6px; font-size: 13px; color: #c62828; font-weight: 600; }
 .portal-venc b { display: block; font-size: 14px; }
 .portal-venc small { color: #607d8b; }
 .portal-venc .dias { font-weight: 700; font-size: 13px; text-align: right; white-space: nowrap; }
@@ -84,7 +85,7 @@ const STYLES_PORTAL = `
 
 export default function Portal() {
   const [radicado, setRadicado] = useState('');
-  const [documento, setDocumento] = useState('');
+  const [solicitante, setSolicitante] = useState('');
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [proyecto, setProyecto] = useState(null);
@@ -100,7 +101,7 @@ export default function Portal() {
       const r = await fetch('/api/portal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ radicado, documento })
+        body: JSON.stringify({ radicado, solicitante })
       });
       const data = await r.json();
       if (!data.success) setError(data.error || 'No fue posible consultar.');
@@ -121,7 +122,7 @@ export default function Portal() {
     try {
       const r = await fetch('/api/portal', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accion: 'iniciarCarga', radicado, documento, requisitoId: id, nombre: archivo.name, tamano: archivo.size })
+        body: JSON.stringify({ accion: 'iniciarCarga', radicado, solicitante, requisitoId: id, nombre: archivo.name, tamano: archivo.size })
       });
       const ini = await r.json();
       if (!ini.success) throw new Error(ini.error);
@@ -161,12 +162,12 @@ export default function Portal() {
         {!p && (
           <div className="portal-card">
             <h2>Consulte su proyecto</h2>
-            <p className="portal-muted">Escriba el número de radicado y la cédula o NIT del solicitante tal como aparecen en el formulario de radicación.</p>
+            <p className="portal-muted">Escriba el número de radicado y el nombre del solicitante (persona o empresa) como aparece en el formulario de radicación.</p>
             <form className="portal-form" onSubmit={consultar}>
               <label htmlFor="rad">Número de radicado</label>
               <input id="rad" value={radicado} onChange={e => setRadicado(e.target.value)} placeholder="Ej.: 66001-2-26-0123" autoComplete="off" required />
-              <label htmlFor="doc">Cédula o NIT del solicitante</label>
-              <input id="doc" value={documento} onChange={e => setDocumento(e.target.value)} inputMode="numeric" placeholder="Sin puntos ni espacios" autoComplete="off" required />
+              <label htmlFor="doc">Nombre del solicitante</label>
+              <input id="doc" value={solicitante} onChange={e => setSolicitante(e.target.value)} placeholder="Ej.: Mauricio Arenas Montoya" autoComplete="off" required />
               <button className="portal-btn" disabled={cargando}>
                 <Search size={18} /> {cargando ? 'Consultando…' : 'Consultar'}
               </button>
@@ -177,7 +178,7 @@ export default function Portal() {
 
         {p && (
           <>
-            <button className="portal-btn sec" onClick={() => { setProyecto(null); setDocumento(''); }}>
+            <button className="portal-btn sec" onClick={() => { setProyecto(null); setSolicitante(''); }}>
               <ArrowLeft size={16} /> Consultar otro radicado
             </button>
 
@@ -224,7 +225,8 @@ export default function Portal() {
               {p.vencimientos.length === 0 && <p className="portal-muted">No tiene plazos pendientes en este momento.</p>}
               {p.vencimientos.map(v => (
                 <div key={v.tipo} className={`portal-venc ${colorDias(v.diasRestantes)}`}>
-                  <div><b>{v.etiqueta}</b><small>Fecha límite: {fechaLarga(v.limite)}{v.ampliacion ? ' (incluye ampliación de 15 días)' : ''}</small></div>
+                  <div><b>{v.etiqueta}</b><small>Fecha límite: {fechaLarga(v.limite)}{v.ampliacion ? ' (incluye ampliación de 15 días)' : ''}</small>
+                    {v.formato && <a className="portal-formato" href={v.formato} target="_blank" rel="noreferrer">Descargar formato de solicitud de ampliación de términos</a>}</div>
                   <div className="dias">{textoDias(v.diasRestantes)}</div>
                 </div>
               ))}

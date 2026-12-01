@@ -1,6 +1,7 @@
 import { verificarToken, puedeAdministrativo } from './_lib/auth.js';
 import { leerProyectos } from './_lib/excel.js';
 import { PORTAL_URL, correoValido, enviarCorreo, escapar, remitenteDe } from './_lib/correo.js';
+import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
 import { redis } from './_lib/redis.js';
 import { aTextoCorto, esHabil, hoyBogota } from './_lib/fechas.js';
 import {
@@ -55,7 +56,7 @@ function plantillaEtapa({ p, estado }) {
 <p style="margin:0 0 16px">Le informamos que su proyecto con radicado <strong>${escapar(p.radicado)}</strong> avanzó de etapa.</p>
 <p style="margin:0 0 24px">${TEXTO_ETAPA[estado]}</p>
 <p style="margin:0 0 24px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>
-<p style="margin:0;font-size:13px;color:#777">Ingrese con su número de radicado y la cédula o NIT del solicitante.</p>
+<p style="margin:0;font-size:13px;color:#777">Ingrese con su número de radicado y el nombre del solicitante.</p>
 </td></tr>
 <tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Este es un mensaje automático informativo; no reemplaza las notificaciones oficiales del trámite.</td></tr>
 </table></td></tr></table></body></html>`;
@@ -81,7 +82,7 @@ const INSTRUCCIONES = {
 // que empiezan a contar desde el día 30). Si ya tiene ampliación, no se ofrece.
 function instruccionesDe(v) {
   if (v.tipo === 'acta' && !v.ampliacion) {
-    return 'Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una <strong>ampliación de términos de 15 días hábiles</strong>, que empiezan a contar al vencerse los 30 días; la solicitud debe radicarse antes del vencimiento. Si el plazo vence sin respuesta ni solicitud de ampliación, la solicitud puede entenderse desistida.';
+    return 'Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una <strong>ampliación de términos de 15 días hábiles</strong>, que empiezan a contar al vencerse los 30 días; la solicitud debe radicarse antes del vencimiento. <strong>Adjuntamos el formato de solicitud de ampliación de términos</strong> para que lo diligencie. Si el plazo vence sin respuesta ni solicitud de ampliación, la solicitud puede entenderse desistida.';
   }
   if (v.tipo === 'acta' && v.ampliacion) {
     return 'Este es el plazo de la ampliación de términos que solicitó. Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas antes de esta fecha; si vence sin respuesta, la solicitud puede entenderse desistida.';
@@ -100,7 +101,7 @@ function plantillaCorreo({ p, v }) {
 <p style="margin:0 0 16px">Le recordamos que el plazo para <strong>${escapar(v.etiqueta.charAt(0).toLowerCase() + v.etiqueta.slice(1))}</strong> del radicado <strong>${escapar(p.radicado)}</strong> ${textoPlazo(v.diasRestantes)}: <strong>${aTextoCorto(v.limite)}</strong>.</p>
 <p style="margin:0 0 20px">${instruccionesDe(v)}</p>
 <p style="margin:0 0 24px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>
-<p style="margin:0;font-size:13px;color:#777">En la consulta puede ver la etapa de su trámite y los documentos pendientes, con su número de radicado y la cédula o NIT del solicitante.</p>
+<p style="margin:0;font-size:13px;color:#777">En la consulta puede ver la etapa de su trámite y los documentos pendientes, con su número de radicado y el nombre del solicitante.</p>
 </td></tr>
 <tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Este es un mensaje automático. Si ya realizó el aporte, por favor ignore este correo.</td></tr>
 </table></td></tr></table></body></html>`;
@@ -157,7 +158,8 @@ export default async (req, res) => {
             para: correo,
             copiaA: config.copiaA,
             asunto: `Recordatorio: ${v.etiqueta} — radicado ${base.radicado} (${aTextoCorto(v.limite)})`,
-            html: plantillaCorreo({ p, v })
+            html: plantillaCorreo({ p, v }),
+            adjuntos: v.tipo === 'acta' && !v.ampliacion && v.diasRestantes >= 0 ? [FORMATO_AMPLIACION] : []
           });
           await redis(['SET', clave, '1', 'EX', 60 * 60 * 24 * 90]);
           resultados.push({ ...base, resultado: 'enviado' });

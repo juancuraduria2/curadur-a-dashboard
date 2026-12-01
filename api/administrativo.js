@@ -9,6 +9,7 @@ import {
   CLAVE_DESIST, ESTADOS_DESIST, claveDesist, leerDesistimientos
 } from './_lib/tramite.js';
 import { fechaExcel } from './_lib/fechas.js';
+import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
 import { CAMPOS_PLANTILLA, CLAVE_PLANTILLAS, PLANTILLAS_POR_DEFECTO, REMITENTES, correoValido, enviarCorreo, remitenteDe, textoACorreo } from './_lib/correo.js';
 
 // ============================================
@@ -127,7 +128,8 @@ export default async (req, res) => {
         columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
         columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
         remitentes: REMITENTES,
-        plantillasCorreo: { ...PLANTILLAS_POR_DEFECTO, ...((await leerJSON(CLAVE_PLANTILLAS, {})) || {}) },
+        plantillasCorreo: Object.fromEntries(Object.entries({ ...PLANTILLAS_POR_DEFECTO, ...((await leerJSON(CLAVE_PLANTILLAS, {})) || {}) })
+          .map(([k, v]) => [k, { ...v, texto: String(v.texto || '').replaceAll('la cédula o NIT del solicitante', 'el nombre del solicitante') }])),
         plantillasPorDefecto: PLANTILLAS_POR_DEFECTO,
         camposPlantilla: CAMPOS_PLANTILLA,
         timestamp: new Date().toISOString()
@@ -194,7 +196,8 @@ export default async (req, res) => {
         const config = await leerConfig();
         const de = remitenteDe(tipo);
         try {
-          await enviarCorreo({ de, para, asunto, html: textoACorreo(texto), copiaA: config.copiaA });
+          const adjuntos = tipo === 'recordatorio_acta' && body.adjuntarFormato ? [FORMATO_AMPLIACION] : [];
+          await enviarCorreo({ de, para, asunto, html: textoACorreo(texto), copiaA: config.copiaA, adjuntos });
         } catch (e) {
           return res.status(e.sinPermiso ? 409 : 502).json({ success: false, codigo: e.sinPermiso ? 'sin_permiso' : 'error_envio', error: e.message });
         }

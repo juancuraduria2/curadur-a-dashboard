@@ -321,13 +321,13 @@ function textoRecordatorio(p, v, usuario, config) {
     pagos: 'Recuerde aportar los soportes de pago de impuestos, expensas y demás obligaciones para que podamos expedir su licencia. Si el plazo vence sin el aporte, la solicitud puede entenderse desistida.',
     acta: v.ampliacion
       ? 'Este es el plazo de la ampliación de términos que solicitó. Recuerde radicar la respuesta al acta de observaciones antes de esta fecha; si vence sin respuesta, la solicitud puede entenderse desistida.'
-      : `Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una ampliación de términos de ${config?.diasAmpliacionActa ?? 15} días hábiles, que empiezan a contar al vencerse los ${config?.diasActa ?? 30} días; la solicitud debe radicarse antes del vencimiento.`
+      : `Recuerde radicar la respuesta al acta de observaciones con las correcciones solicitadas. Si necesita más tiempo, puede solicitar una ampliación de términos de ${config?.diasAmpliacionActa ?? 15} días hábiles, que empiezan a contar al vencerse los ${config?.diasActa ?? 30} días; la solicitud debe radicarse antes del vencimiento. Adjuntamos el formato de solicitud de ampliación de términos para que lo diligencie.`
   }[v.tipo];
   return [
     `Señor(a) ${p.solicitante || 'solicitante'}:`,
     `Le recordamos que el plazo para ${v.etiqueta.charAt(0).toLowerCase() + v.etiqueta.slice(1)} del radicado ${p.radicado} ${plazo}.`,
     v.tipo === 'acta' && v.diasRestantes < 0 ? null : instrucciones,
-    `Puede consultar su proyecto en ${PORTAL_URL} con su número de radicado y la cédula o NIT del solicitante.`,
+    `Puede consultar su proyecto en ${PORTAL_URL} con su número de radicado y el nombre del solicitante.`,
     firma(usuario, area)
   ].filter(Boolean).join('\n\n');
 }
@@ -354,6 +354,7 @@ function TablaPlazos({ filas, desdeLabel, vacio, accion, correo }) {
         de={['ldf', 'valla'].includes(redactar.tipo) ? correo.datos.remitentes?.ldf : correo.datos.remitentes?.control}
         asuntoInicial={`Recordatorio: ${redactar.etiqueta} — radicado ${redactar.p.radicado}`}
         textoInicial={textoRecordatorio(redactar.p, redactar, correo.usuario, correo.datos.config)}
+        formato={redactar.tipo === 'acta' && !redactar.ampliacion && redactar.diasRestantes >= 0}
         onEnviado={correo.onCorreo} onCerrar={() => setRedactar(null)} />
     )}
     <div className="table"><table>
@@ -559,17 +560,18 @@ function PlantillaModal({ tipo, datos, api, onGuardada, onCerrar }) {
   );
 }
 
-function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado, onCerrar }) {
+function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado, onCerrar, formato }) {
   const [para, setPara] = useState(String(p.correo || '').split(/[;,\s]+/)[0] || '');
   const [asunto, setAsunto] = useState(asuntoInicial);
   const [texto, setTexto] = useState(textoInicial);
   const [estado, setEstado] = useState('');
+  const [adjuntarFormato, setAdjuntarFormato] = useState(Boolean(formato));
   const pendienteBitacora = texto.includes('[PEGUE AQUÍ');
 
   const enviar = async () => {
     setEstado('enviando');
     try {
-      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'enviarCorreo', tipo, radicado: p.radicado, para, asunto, texto }) });
+      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'enviarCorreo', tipo, radicado: p.radicado, para, asunto, texto, adjuntarFormato }) });
       onEnviado(r.clave, r.registro);
       setEstado('ok');
     } catch (e) {
@@ -598,6 +600,12 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
             <label className="adm-campo">Mensaje <span className="adm-mini">(puede editarlo antes de enviar)</span>
               <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={16} />
             </label>
+            {formato && (
+              <label className="adm-mini" style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, fontSize: 13 }}>
+                <input type="checkbox" checked={adjuntarFormato} onChange={e => setAdjuntarFormato(e.target.checked)} />
+                📎 Adjuntar <a href="/formatos/solicitud-ampliacion-terminos.pdf" target="_blank" rel="noreferrer">Solicitud de ampliación de términos.pdf</a>
+              </label>
+            )}
             {pendienteBitacora && <div className="adm-aviso" style={{ margin: '0 0 12px' }}>Reemplace el texto entre corchetes por las observaciones de la bitácora antes de enviar.</div>}
             {estado === 'sin_buzon' && (
               <div className="adm-aviso" style={{ margin: '0 0 12px' }}>

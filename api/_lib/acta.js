@@ -219,8 +219,13 @@ export async function generarActa(c) {
   parrafo([{ t: `En la fecha notifico al solicitante de licencia urbanística con radicado ${c.radicado} del contenido del Acta de Observaciones y correcciones No. ${c.radicado}.` }], { despues: 8 });
   parrafo([{ t: 'Dejo constancia de la entrega de copia integra, autentica y gratuita al solicitante.' }], { despues: 30 });
   parrafo([{ t: 'Firma del Solicitante: _______________________________________________' }], { alinear: 'izquierda', despues: 40 });
-  parrafo([{ t: '_________________________________' }], { alinear: 'izquierda', despues: 0 });
-  parrafo([{ t: 'Notificadora.' }], { alinear: 'izquierda', despues: 0 });
+  // Notificadora: etiqueta de Valentina (control de términos) en todas las actas
+  parrafo([{ t: 'Notificadora:', b: true }], { alinear: 'izquierda', despues: 6 });
+  const notificadora = await pdf.embedJpg(leer('firmas/VALENTINA.jpg'));
+  const anchoN = 215, altoN = (notificadora.height / notificadora.width) * anchoN;
+  if (y - altoN < ABAJO) nuevaPagina();
+  y -= altoN;
+  pagina.drawImage(notificadora, { x: IZQ, y, width: anchoN, height: altoN });
 
   return Buffer.from(await pdf.save());
 }

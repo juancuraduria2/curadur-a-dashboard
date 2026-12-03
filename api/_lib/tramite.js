@@ -384,20 +384,22 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
   //    columna de aporte (si no, todos los proyectos antiguos saldrían vencidos).
   if (columnasDisponibles.fechaAporteValla && fechaLdf && !fechaExcel(p.fechaAporteValla)) {
     if (habilesEntre(fechaLdf, hoy) <= 30) {
-      const limite = fechaExcel(p.fechaLimiteValla) || sumarHabiles(fechaLdf, config.diasValla);
+      // Siempre se calcula aquí (no se usa la fecha límite del Excel, que es una fórmula
+      // que no conoce los días especiales de la Curaduría)
+      const limite = sumarHabiles(fechaLdf, config.diasValla);
       lista.push({ tipo: 'valla', desde: fechaLdf, limite, diasRestantes: habilesEntre(hoy, limite) });
     }
   }
 
-  // 3. Acta: 30 días hábiles desde la notificación (o la fecha límite AS del Excel).
-  //    Si el cliente pidió ampliación (AT), se suman 15 días hábiles contados a partir
-  //    del día 30 (la fecha límite original), salvo que el
-  //    Excel ya traiga la nueva fecha (AU).
+  // 3. Acta: 30 días hábiles desde la notificación. Si el cliente pidió ampliación (AT),
+  //    se suman 15 días hábiles contados a partir del día 30.
   const notificacionActa = fechaExcel(p.actaObservaciones);
   if (notificacionActa && !fechaExcel(p.fechaRespuestaActa)) {
-    const base = fechaExcel(p.actaFechaLimite) || sumarHabiles(notificacionActa, config.diasActa);
+    // Se calcula aquí desde la notificación (las columnas de fecha límite del Excel son
+    // fórmulas que no conocen los días especiales de la Curaduría)
+    const base = sumarHabiles(notificacionActa, config.diasActa);
     const pidioAmpliacion = Boolean(fechaExcel(p.actaSolicitudAmpliacion));
-    const limite = fechaExcel(p.actaFechaAmpliacion) || (pidioAmpliacion ? sumarHabiles(base, config.diasAmpliacionActa) : base);
+    const limite = pidioAmpliacion ? sumarHabiles(base, config.diasAmpliacionActa) : base;
     lista.push({ tipo: 'acta', desde: notificacionActa, limite, diasRestantes: habilesEntre(hoy, limite), ampliacion: pidioAmpliacion });
   }
 

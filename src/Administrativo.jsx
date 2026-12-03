@@ -648,9 +648,30 @@ async function descargarArchivo(api, id) {
   catch (e) { alert(e.message); }
 }
 
-const abrirPdf = (base64) => {
-  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-  window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
+// Abre la pestaña en el mismo clic (si se abre después de esperar al servidor,
+// el navegador la bloquea) y luego le pone el PDF. Si no hay pestaña, lo descarga.
+const abrirPdf = async (obtener) => {
+  let ventana = null;
+  try { ventana = window.open('', '_blank'); } catch { ventana = null; }
+  if (ventana) {
+    try { ventana.document.write('<p style="font-family:sans-serif;padding:24px">Generando el PDF…</p>'); } catch { /* sin acceso */ }
+  }
+  try {
+    const r = await obtener();
+    const bytes = Uint8Array.from(atob(r.base64), c => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    if (ventana && !ventana.closed) {
+      ventana.location.href = url;
+    } else {
+      const a = document.createElement('a');
+      a.href = url; a.download = r.nombre || 'documento.pdf';
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch (e) {
+    if (ventana && !ventana.closed) ventana.close();
+    throw e;
+  }
 };
 
 function textoValla(p, usuario) {
@@ -677,7 +698,7 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
   const [previa, setPrevia] = useState('');
   const verValla = async () => {
     setPrevia('generando');
-    try { abrirPdf((await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'valla', radicado: p.radicado, campos: vallaCampos }) })).base64); setPrevia(''); }
+    try { await abrirPdf(() => api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'valla', radicado: p.radicado, campos: vallaCampos }) })); setPrevia(''); }
     catch (e) { setPrevia(`Error: ${e.message}`); }
   };
   const pendienteBitacora = texto.includes('[PEGUE AQUÍ');
@@ -704,7 +725,7 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
   const sinObservaciones = adjuntarActa && actaCampos && !(actaCampos.arquitectonicas || '').trim() && !(actaCampos.estructurales || '').trim();
   const verActa = async () => {
     setPrevia('generando');
-    try { abrirPdf((await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'acta', radicado: p.radicado, campos: actaCampos }) })).base64); setPrevia(''); }
+    try { await abrirPdf(() => api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'acta', radicado: p.radicado, campos: actaCampos }) })); setPrevia(''); }
     catch (e) { setPrevia(`Error: ${e.message}`); }
   };
 

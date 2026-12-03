@@ -15,7 +15,7 @@
   ],
   "functions": {
     "api/administrativo.js": {
-      "includeFiles": "{node_modules/pdf-parse/lib/pdf.js/v1.10.100/build/**,api/_lib/fonts/**,api/_lib/logo-curaduria2.png}"
+      "includeFiles": "{node_modules/pdf-parse/lib/pdf.js/v1.10.100/build/**,api/_lib/fonts/**,api/_lib/firmas/**,api/_lib/logo-curaduria2.png}"
     }
   }
 }

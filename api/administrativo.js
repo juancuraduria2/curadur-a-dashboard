@@ -43,7 +43,7 @@ const TIPOS_CORREO = {
 const ESTADOS_DOC = ['faltante', 'recibido', 'no_aplica'];
 const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
 const CLAVE_ACTAS = 'adm:actas';                  // datos del acta editados por radicado
-const CAMPOS_ACTA = ['radicado', 'fechaActa', 'fechaRadicacion', 'tratamiento', 'solicitante', 'identificacion', 'telefono', 'direccion', 'modalidad', 'matricula', 'fichaCatastral', 'arquitectonicas', 'estructurales', 'fechaLimite', 'curador'];
+const CAMPOS_ACTA = ['radicado', 'fechaActa', 'fechaRadicacion', 'tratamiento', 'solicitante', 'identificacion', 'telefono', 'direccion', 'modalidad', 'matricula', 'fichaCatastral', 'arquitectonicas', 'estructurales', 'fechaLimite', 'curador', 'revisorArq', 'revisorEst'];
 const limpiarActa = (c = {}) => Object.fromEntries(CAMPOS_ACTA.filter(k => c[k] !== undefined)
   .map(k => [k, ['arquitectonicas', 'estructurales'].includes(k) ? String(c[k] || '').slice(0, 60000) : txt(c[k], 300)]));
 const nombreActa = (rad) => `ACTA DE OBSERVACIONES RAD. ${rad}.pdf`;
@@ -310,8 +310,8 @@ export default async (req, res) => {
         if (!archivo) {
           return res.status(404).json({ success: false, error: `No encontré en SharePoint una bitácora (Word o PDF) con el radicado ${radicado} en el nombre.` });
         }
-        const texto = await textoDeArchivo(await descargarArchivo(archivo.id), archivo.name);
-        const secciones = extraerObservaciones(texto);
+        const contenido = await textoDeArchivo(await descargarArchivo(archivo.id), archivo.name);
+        const secciones = extraerObservaciones(contenido);
         const info = { nombre: archivo.name, url: archivo.webUrl, modificado: archivo.lastModifiedDateTime };
         if (!secciones.length) {
           return res.status(200).json({ success: true, archivo: info, secciones: [], texto: '', aviso: 'Encontré la bitácora pero no reconocí revisiones arquitectónicas ni estructurales con observaciones.' });
@@ -319,7 +319,7 @@ export default async (req, res) => {
         const deTipo = (t) => secciones.find(x => x.tipo === t);
         return res.status(200).json({
           success: true, archivo: info,
-          secciones: secciones.map(({ tipo, titulo, fecha, encabezado, items }) => ({ tipo, titulo, fecha, encabezado, n: items.length })),
+          secciones: secciones.map(({ tipo, titulo, fecha, encabezado, items, sinTitulo }) => ({ tipo, titulo, fecha, encabezado, sinTitulo, n: items.length })),
           texto: observacionesATexto(secciones),
           arquitectonicas: deTipo('arquitectonica') ? seccionATextoActa(deTipo('arquitectonica')) : '',
           estructurales: deTipo('estructural') ? seccionATextoActa(deTipo('estructural')) : ''

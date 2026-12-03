@@ -25,6 +25,16 @@ const leer = (f) => fs.readFileSync(path.join(DIR, f));
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 export const fechaActa = (iso) => (iso ? `${iso.slice(8, 10)} ${MESES[parseInt(iso.slice(5, 7), 10) - 1]} ${iso.slice(0, 4)}` : '');
 
+// Etiquetas de los profesionales (por las iniciales del Excel) y firma del curador
+export const REVISORES = {
+  DMUM: 'Diana Uribe', AMMF: 'Adriana Marulanda', LAA: 'Laura Arandia', MCMF: 'Camila Marulanda', MPMP: 'Maria Paula Montes',
+  CERA: 'Camilo Rodriguez', JOGL: 'Jorge Obed', ACU: 'Alejandra Calderon'
+};
+const imagenRevisor = (clave) => {
+  const k = String(clave || '').trim().toUpperCase();
+  return REVISORES[k] && fs.existsSync(path.join(DIR, 'firmas', `${k}.jpg`)) ? leer(`firmas/${k}.jpg`) : null;
+};
+
 const PIE_1 = 'Tel. 3454110 / 3454111   ·   Cel. (321) 6521692   ·   curaduria2pereira@gmail.com';
 const PIE_2 = 'Cl. 19 #6-48 Centro Comercial Alcides Arévalo (Oficina 408) Pereira';
 
@@ -172,15 +182,35 @@ export async function generarActa(c) {
   parrafo([{ t: 'De conformidad con el artículo 2.2.6.6.8.5 del Decreto 1077 de 2015, en caso de ser desistido el proyecto, el cargo fijo “cf”, no se reintegrará al interesado.' }], { despues: 10 });
   parrafo([{ t: 'Si tiene alguna inquietud sobre el Acta de Observaciones puede comunicarse con nosotros en los horarios establecidos y por medio de los canales de comunicación habilitados. Esperamos su pronta respuesta a la información aquí requerida para dar continuidad a su solicitud.' }], { despues: 12 });
 
-  // Firmas (no se parten entre páginas)
-  if (y - 190 < ABAJO) nuevaPagina();
-  parrafo([{ t: 'Cordialmente,' }], { alinear: 'izquierda', despues: 40 });
+  // Firmas (no se parten entre páginas): firma del curador y etiquetas de los revisores
+  if (y - 230 < ABAJO) nuevaPagina();
+  parrafo([{ t: 'Cordialmente,' }], { alinear: 'izquierda', despues: 4 });
+  const firma = await pdf.embedJpg(leer('firmas/CURADOR.jpg'));
+  const anchoFirma = 140, altoFirma = (firma.height / firma.width) * anchoFirma;
+  y -= altoFirma;
+  pagina.drawImage(firma, { x: IZQ, y, width: anchoFirma, height: altoFirma });
+  y -= 2;
   parrafo([{ t: c.curador || 'LUIS FERNANDO MONTES POSADA', b: true }], { alinear: 'izquierda', despues: 0 });
-  parrafo([{ t: 'Curador Urbano No.02 de Pereira.' }], { alinear: 'izquierda', despues: 34 });
-  for (const cargo of ['Revisor Técnico Arquitectónico.', 'Revisor Técnico Estructural']) {
-    parrafo([{ t: '____________________________' }], { alinear: 'izquierda', despues: 0 });
-    parrafo([{ t: cargo }], { alinear: 'izquierda', despues: 26 });
-  }
+  parrafo([{ t: 'Curador Urbano No.02 de Pereira.' }], { alinear: 'izquierda', despues: 18 });
+
+  const revisores = [['Revisor Técnico Arquitectónico', c.revisorArq], ['Revisor Técnico Estructural', c.revisorEst]];
+  const anchoCol = (DER - IZQ - 20) / 2;
+  const imagenes = await Promise.all(revisores.map(([, k]) => { const b = imagenRevisor(k); return b ? pdf.embedJpg(b) : null; }));
+  const altoEtiqueta = Math.max(...imagenes.map(im => (im ? (im.height / im.width) * Math.min(anchoCol, 215) : 30)));
+  if (y - altoEtiqueta - 20 < ABAJO) nuevaPagina();
+  const yTitulo = y - INTERLINEA;
+  revisores.forEach(([cargo], i) => {
+    const x = IZQ + i * (anchoCol + 20);
+    pagina.drawText(`${cargo}:`, { x, y: yTitulo, size: 10, font: negrita, color: negro });
+    const im = imagenes[i];
+    if (im) {
+      const w = Math.min(anchoCol, 215), h = (im.height / im.width) * w;
+      pagina.drawImage(im, { x, y: yTitulo - 6 - h, width: w, height: h });
+    } else {
+      pagina.drawText('____________________________', { x, y: yTitulo - 24, size: TAM, font: normal, color: negro });
+    }
+  });
+  y = yTitulo - 6 - altoEtiqueta - 10;
 
   // Hoja de notificación
   nuevaPagina();

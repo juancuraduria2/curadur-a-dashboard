@@ -509,8 +509,13 @@ const camposActa = (datos, p) => ({
   estructurales: '',
   fechaLimite: fechaActaTexto(datos.actaLimiteHoy).toUpperCase(),
   curador: 'LUIS FERNANDO MONTES POSADA',
+  revisorArq: p.arquitecto || '',
+  revisorEst: p.ingeniero || '',
   ...(datos.actas?.[claveRad(p.radicado)] || {})
 });
+
+const REVISORES_ARQ = { DMUM: 'Diana Uribe', AMMF: 'Adriana Marulanda', LAA: 'Laura Arandia', MCMF: 'Camila Marulanda', MPMP: 'Maria Paula Montes' };
+const REVISORES_EST = { CERA: 'Camilo Rodríguez', JOGL: 'Jorge Obed', ACU: 'Alejandra Calderón' };
 
 const CAMPOS_ACTA_UI = [
   ['fechaActa', 'Fecha del acta'], ['fechaLimite', 'Fecha límite (30 días hábiles)'], ['fechaRadicacion', 'Fecha de radicación'],
@@ -751,6 +756,14 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
                     {CAMPOS_ACTA_UI.map(([k, n]) => (
                       <label key={k} className="adm-campo" style={['direccion', 'modalidad'].includes(k) ? { gridColumn: '1 / -1' } : undefined}>{n}
                         <input value={actaCampos[k] || ''} onChange={e => setActaCampos({ ...actaCampos, [k]: e.target.value })} />
+                      </label>
+                    ))}
+                    {[['revisorArq', 'Revisor arquitectónico (etiqueta en el acta)', REVISORES_ARQ], ['revisorEst', 'Revisor estructural (etiqueta en el acta)', REVISORES_EST]].map(([k, n, opciones]) => (
+                      <label key={k} className="adm-campo">{n}
+                        <select value={actaCampos[k] || ''} onChange={e => setActaCampos({ ...actaCampos, [k]: e.target.value })} style={{ padding: '10px 12px', border: '1px solid #ddd', borderRadius: 8 }}>
+                          <option value="">— Sin etiqueta (línea de firma) —</option>
+                          {Object.entries(opciones).map(([ini, nom]) => <option key={ini} value={ini}>{nom} ({ini})</option>)}
+                        </select>
                       </label>
                     ))}
                     {[['arquitectonicas', 'Observaciones arquitectónicas'], ['estructurales', 'Observaciones estructurales']].map(([k, n]) => (

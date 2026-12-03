@@ -1,6 +1,6 @@
 import { verificarToken } from './_lib/auth.js';
 import { leerProyectos } from './_lib/excel.js';
-import { leerConfig, CONFIG_POR_DEFECTO, maximaLegal, aSerialExcel } from './_lib/tramite.js';
+import { leerConfig, CONFIG_POR_DEFECTO, maximaLegal, aSerialExcel, limitePagoDe, limitesActaDe } from './_lib/tramite.js';
 
 // ============================================
 // ENDPOINT DE DATOS DEL EXCEL (protegido)
@@ -31,6 +31,18 @@ export default async (req, res) => {
       p.maximaLegalExcel = p.maximaLegal;
       p.maximaLegal = m.fecha ? aSerialExcel(m.fecha) : '';
       p.maximaLegalPausada = m.pausada;
+      p.maximaLegalMotivo = m.motivo || '';
+
+      // Pagos (30 días hábiles desde BB) y acta (30 + 15) con el calendario de la Curaduría;
+      // los valores originales del Excel quedan con sufijo "Excel"
+      const limitePago = limitePagoDe(p, config);
+      p.fechaLimitePagoExcel = p.fechaLimitePago;
+      if (limitePago) p.fechaLimitePago = aSerialExcel(limitePago);
+      const acta = limitesActaDe(p, config);
+      p.actaFechaLimiteExcel = p.actaFechaLimite;
+      p.actaFechaAmpliacionExcel = p.actaFechaAmpliacion;
+      if (acta.base) p.actaFechaLimite = aSerialExcel(acta.base);
+      p.actaFechaAmpliacion = acta.ampliacion ? aSerialExcel(acta.ampliacion) : '';
     }
 
     res.status(200).json({

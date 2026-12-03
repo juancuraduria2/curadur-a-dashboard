@@ -1832,7 +1832,7 @@ function App() {
 
                 <div className="proyecto-info-row">
                   <div className="info-item"><strong>Fecha LDF:</strong> {formatoFechaLarga(p.fechaLegal) || 'Sin fecha'}</div>
-                  <div className="info-item"><strong>Plazo Legal:</strong> {p.maximaLegal || (p.maximaLegalPausada ? 'En pausa (acta)' : 'Sin fecha')}
+                  <div className="info-item"><strong>Plazo Legal:</strong> {p.maximaLegal || (p.maximaLegalPausada ? `En pausa (${p.maximaLegalMotivo || 'acta'})` : 'Sin fecha')}
                     {diasLegal !== null && !ESTADOS_REVISION.includes(estadoActual) && !['ACTA_OBS','EXPEDIDO','DESISTIDO','PENDIENTE','NEGADO','PAGOS'].includes(estadoActual) && (
                       diasLegal < 0
                         ? <span style={{color:'#c62828'}}> (Vencido {Math.abs(diasLegal)}d)</span>
@@ -2129,7 +2129,7 @@ function App() {
                         <td><span className="estado-badge" style={{background: info?.bg, color: info?.color}}>{info?.icon} {info?.label}</span></td>
                         <td>{p.nombreArquitecto||'-'}</td>
                         <td>{p.nombreIngeniero||'-'}</td>
-                        <td>{p.maximaLegal || (p.maximaLegalPausada ? 'En pausa (acta)' : '-')}</td>
+                        <td>{p.maximaLegal || (p.maximaLegalPausada ? `En pausa (${p.maximaLegalMotivo || 'acta'})` : '-')}</td>
                       </tr>
                     );
                   })}
@@ -2255,7 +2255,7 @@ function App() {
                         <td><span className="estado-badge" style={{background: info?.bg, color: info?.color}}>{info?.icon} {info?.label}</span></td>
                         <td>{p.nombreArquitecto||'-'}</td>
                         <td>{p.nombreIngeniero||'-'}</td>
-                        <td>{p.maximaLegal || (p.maximaLegalPausada ? 'En pausa (acta)' : '-')}</td>
+                        <td>{p.maximaLegal || (p.maximaLegalPausada ? `En pausa (${p.maximaLegalMotivo || 'acta'})` : '-')}</td>
                       </tr>
                     );
                   })}
@@ -2627,7 +2627,7 @@ function App() {
                         <td>{p.fechaRadicacion}</td>
                         <td>{p.nombreArquitecto || '-'}</td>
                         <td>{p.nombreIngeniero || '-'}</td>
-                        <td>{p.maximaLegal || (p.maximaLegalPausada ? 'En pausa (acta)' : '-')}</td>
+                        <td>{p.maximaLegal || (p.maximaLegalPausada ? `En pausa (${p.maximaLegalMotivo || 'acta'})` : '-')}</td>
                       </tr>
                     ))}
                   </tbody>

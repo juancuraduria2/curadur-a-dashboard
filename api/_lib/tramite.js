@@ -17,6 +17,7 @@ export const CONFIG_POR_DEFECTO = {
   diasActa: 30,              // días hábiles para responder el acta de observaciones
   diasAmpliacionActa: 15,    // días hábiles adicionales si el cliente solicita ampliación
   plazoMaximaLegal: 45,      // días hábiles que tiene la Curaduría para resolver, desde LDF
+  diasPagos: 30,             // días hábiles para aportar pagos, desde la columna BB
   avisos: {                  // días hábiles antes del vencimiento en que se envía recordatorio
     ldf: [10, 5, 2, 0],
     valla: [3, 1, 0],
@@ -366,6 +367,20 @@ export const TIPOS_VENCIMIENTO = {
   pagos: 'Aporte de pagos'
 };
 
+export function limitePagoDe(p, config) {
+  const inicio = fechaExcel(p.fechaInicioPagos);
+  return inicio ? sumarHabiles(inicio, config.diasPagos || 30) : fechaExcel(p.fechaLimitePago);
+}
+
+// Fechas límite del acta (base de 30 días y, si pidió ampliación, +15 desde el día 30)
+export function limitesActaDe(p, config) {
+  const notificacion = fechaExcel(p.actaObservaciones);
+  if (!notificacion) return { base: null, ampliacion: null };
+  const base = sumarHabiles(notificacion, config.diasActa);
+  const ampliacion = fechaExcel(p.actaSolicitudAmpliacion) ? sumarHabiles(base, config.diasAmpliacionActa) : null;
+  return { base, ampliacion };
+}
+
 export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()) {
   const estado = estadoDe(p);
   if (ESTADOS_FINALES.includes(estado)) return [];
@@ -398,16 +413,17 @@ export function vencimientosDe(p, config, columnasDisponibles, hoy = hoyBogota()
   if (notificacionActa && !fechaExcel(p.fechaRespuestaActa)) {
     // Se calcula aquí desde la notificación (las columnas de fecha límite del Excel son
     // fórmulas que no conocen los días especiales de la Curaduría)
-    const base = sumarHabiles(notificacionActa, config.diasActa);
-    const pidioAmpliacion = Boolean(fechaExcel(p.actaSolicitudAmpliacion));
-    const limite = pidioAmpliacion ? sumarHabiles(base, config.diasAmpliacionActa) : base;
+    const { base, ampliacion } = limitesActaDe(p, config);
+    const pidioAmpliacion = Boolean(ampliacion);
+    const limite = ampliacion || base;
     lista.push({ tipo: 'acta', desde: notificacionActa, limite, diasRestantes: habilesEntre(hoy, limite), ampliacion: pidioAmpliacion });
   }
 
-  // 4. Pagos: BC (fecha límite) sin BD (aporte)
-  const limitePago = fechaExcel(p.fechaLimitePago);
+  // 4. Pagos: 30 días hábiles desde BB (inicio), con el calendario de la Curaduría.
+  //    Si no hay fecha en BB se usa la fecha límite del Excel (BC). Cumplido con BD.
+  const limitePago = limitePagoDe(p, config);
   if (limitePago && !fechaExcel(p.fechaAportePagos)) {
-    lista.push({ tipo: 'pagos', limite: limitePago, diasRestantes: habilesEntre(hoy, limitePago) });
+    lista.push({ tipo: 'pagos', desde: fechaExcel(p.fechaInicioPagos), limite: limitePago, diasRestantes: habilesEntre(hoy, limitePago) });
   }
 
   return lista.map(v => ({ ...v, etiqueta: TIPOS_VENCIMIENTO[v.tipo] }));
@@ -470,21 +486,32 @@ export async function leerDesistimientos() {
 }
 
 // ---------- Fecha máxima legal (plazo de la Curaduría) ----------
-// 45 días hábiles desde la fecha de LDF. El reloj se detiene cuando se notifica el
-// acta de observaciones (y durante la ampliación) y vuelve a correr con los días
-// que quedaban desde que el cliente entrega la respuesta al acta.
-// Devuelve { fecha, pausada, usados }.
+// 45 días hábiles desde la fecha de LDF. El reloj se detiene:
+//  - cuando se notifica el acta (incluida la ampliación) hasta la entrega de la respuesta;
+//  - cuando empiezan los 30 días de pagos (BB) hasta el aporte de pagos (BD).
+// Después de cada pausa sigue con los días que quedaban.
+// Devuelve { fecha, pausada, motivo, restantes }.
 
 export function maximaLegal(p, config) {
   const ldf = fechaExcel(p.fechaLegal);
   if (!ldf) return { fecha: null, pausada: false };
-  const plazo = config.plazoMaximaLegal || 45;
-  const acta = fechaExcel(p.actaObservaciones);
-  if (!acta || acta < ldf) return { fecha: sumarHabiles(ldf, plazo), pausada: false };
-  const usados = Math.min(habilesEntre(ldf, acta), plazo);
-  const respuesta = fechaExcel(p.fechaRespuestaActa);
-  if (!respuesta) return { fecha: null, pausada: true, usados };
-  return { fecha: sumarHabiles(respuesta, plazo - usados), pausada: false, usados };
+  // Pausas: acta (notificación → entrega de respuesta) y pagos (BB → aporte BD)
+  const pausas = [
+    { motivo: 'acta', inicio: fechaExcel(p.actaObservaciones), fin: fechaExcel(p.fechaRespuestaActa) },
+    { motivo: 'pagos', inicio: fechaExcel(p.fechaInicioPagos), fin: fechaExcel(p.fechaAportePagos) }
+  ].filter(x => x.inicio && x.inicio >= ldf).sort((x, y) => x.inicio.localeCompare(y.inicio));
+
+  let cursor = ldf;
+  let restantes = config.plazoMaximaLegal || 45;
+  for (const pausa of pausas) {
+    if (pausa.inicio < cursor) continue;
+    const usados = habilesEntre(cursor, pausa.inicio);
+    if (usados >= restantes) return { fecha: sumarHabiles(cursor, restantes), pausada: false };
+    restantes -= usados;
+    if (!pausa.fin || pausa.fin < pausa.inicio) return { fecha: null, pausada: true, motivo: pausa.motivo, restantes };
+    cursor = pausa.fin;
+  }
+  return { fecha: sumarHabiles(cursor, restantes), pausada: false };
 }
 
 // 'AAAA-MM-DD' → número de serie de Excel (lo que espera el dashboard)

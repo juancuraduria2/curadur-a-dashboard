@@ -44,7 +44,18 @@ export function festivosDe(anio) {
   return cacheFestivos[anio];
 }
 
+// Días especiales que define la Curaduría (Configuración › Días especiales):
+// sábados que se trabajan y cuentan como hábiles, y días de descanso que no cuentan.
+let EXTRA_HABILES = new Set();
+let EXTRA_NO_HABILES = new Set();
+export function fijarDiasEspeciales({ habiles = [], noHabiles = [] } = {}) {
+  EXTRA_HABILES = new Set(habiles);
+  EXTRA_NO_HABILES = new Set(noHabiles);
+}
+
 export function esHabil(s) {
+  if (EXTRA_NO_HABILES.has(s)) return false;
+  if (EXTRA_HABILES.has(s)) return true;
   const dow = deIso(s).getUTCDay();
   if (dow === 0 || dow === 6) return false;
   return !festivosDe(Number(s.slice(0, 4))).has(s);

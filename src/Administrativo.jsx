@@ -1232,10 +1232,17 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
   const [log, setLog] = useState(null);
   const [prueba, setPrueba] = useState(null);
   const [ejecutando, setEjecutando] = useState(false);
-  const [form, setForm] = useState(() => ({
-    ...datos.config,
-    avisosTexto: Object.fromEntries(Object.entries(datos.config.avisos).map(([k, v]) => [k, v.join(', ')]))
-  }));
+  const isoATexto = (l) => (l || []).map(f => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)}`).join(', ');
+  const textoAIso = (t) => String(t || '').split(/[,;\s]+/).map(x => x.trim()).filter(Boolean).map(x => {
+    const m = x.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+  }).filter(Boolean);
+  const aForm = (config) => ({
+    ...config,
+    avisosTexto: Object.fromEntries(Object.entries(config.avisos).map(([k, v]) => [k, v.join(', ')])),
+    especialesTexto: { habiles: isoATexto(config.diasEspeciales?.habiles), noHabiles: isoATexto(config.diasEspeciales?.noHabiles) }
+  });
+  const [form, setForm] = useState(() => aForm(datos.config));
   const [guardando, setGuardando] = useState(false);
   const [msg, setMsg] = useState('');
   const esAdmin = usuario?.rol === 'admin';
@@ -1255,10 +1262,10 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
     try {
       const { config } = await api('/api/administrativo', {
         method: 'POST',
-        body: JSON.stringify({ accion: 'config', config: { ...form, avisos: Object.fromEntries(['ldf', 'valla', 'acta', 'pagos'].map(t => [t, aLista(form.avisosTexto[t])])) } })
+        body: JSON.stringify({ accion: 'config', config: { ...form, avisos: Object.fromEntries(['ldf', 'valla', 'acta', 'pagos'].map(t => [t, aLista(form.avisosTexto[t])])), diasEspeciales: { habiles: textoAIso(form.especialesTexto.habiles), noHabiles: textoAIso(form.especialesTexto.noHabiles) } } })
       });
       onConfig(config);
-      setForm({ ...config, avisosTexto: Object.fromEntries(Object.entries(config.avisos).map(([k, v]) => [k, v.join(', ')])) });
+      setForm(aForm(config));
       setMsg('Configuración guardada.');
     } catch (e) { setMsg(`Error: ${e.message}`); }
     finally { setGuardando(false); }
@@ -1303,6 +1310,12 @@ function Recordatorios({ datos, api, usuario, onConfig }) {
               <input type="number" min={0} max={60} value={form[k]} disabled={!esAdmin} onChange={e => setForm({ ...form, [k]: Number(e.target.value) })} />
             </label>
           ))}
+          <label style={{ gridColumn: '1 / -1' }}>Días hábiles adicionales — sábados u otros días que se trabajan (dd/mm/aaaa, separados por coma)
+            <input type="text" value={form.especialesTexto.habiles} disabled={!esAdmin} onChange={e => setForm({ ...form, especialesTexto: { ...form.especialesTexto, habiles: e.target.value } })} placeholder="28/11/2026, 12/12/2026" />
+          </label>
+          <label style={{ gridColumn: '1 / -1' }}>Días NO hábiles adicionales — días de descanso de la Curaduría (dd/mm/aaaa, separados por coma)
+            <input type="text" value={form.especialesTexto.noHabiles} disabled={!esAdmin} onChange={e => setForm({ ...form, especialesTexto: { ...form.especialesTexto, noHabiles: e.target.value } })} placeholder="24/12/2026, 31/12/2026" />
+          </label>
           {['ldf', 'valla', 'acta', 'pagos'].map(t => (
             <label key={t}>Avisar {TIPOS[t].toLowerCase()} a los (días hábiles antes)
               <input type="text" value={form.avisosTexto[t]} disabled={!esAdmin} onChange={e => setForm({ ...form, avisosTexto: { ...form.avisosTexto, [t]: e.target.value } })} placeholder="10, 5, 2, 0" />

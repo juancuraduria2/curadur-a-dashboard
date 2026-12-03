@@ -124,12 +124,14 @@ export default async (req, res) => {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const pidioSimulacion = acceso.origen === 'manual' && body.simular !== false;
 
-    // El cron no envía en fines de semana ni festivos (los días hábiles no cambian)
+    // El cron no envía en días no hábiles (fines de semana, festivos y días de
+    // descanso de la Curaduría); la configuración trae los días especiales.
+    const config = await leerConfig();
     if (acceso.origen === 'cron' && !esHabil(hoy)) {
       return res.status(200).json({ success: true, omitido: 'Día no hábil', hoy });
     }
 
-    const [excel, config] = await Promise.all([leerProyectos({ incluirPrivados: true }), leerConfig()]);
+    const excel = await leerProyectos({ incluirPrivados: true });
     const columnasDisponibles = columnasDisponiblesDe(excel.noEncontradas);
     const envioReal = config.envioActivo && !pidioSimulacion;
 

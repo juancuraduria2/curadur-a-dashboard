@@ -73,6 +73,8 @@ const listaDias = (arr, def) => {
   return n.length ? n.slice(0, 6) : def;
 };
 
+const listaFechas = (arr) => (Array.isArray(arr) ? [...new Set(arr.filter(f => /^\d{4}-\d{2}-\d{2}$/.test(String(f))))].sort().slice(0, 60) : []);
+
 function limpiarConfig(c = {}) {
   const d = CONFIG_POR_DEFECTO;
   const entero = (v, min, max, def) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : def; };
@@ -87,6 +89,10 @@ function limpiarConfig(c = {}) {
       valla: listaDias(c.avisos?.valla, d.avisos.valla),
       pagos: listaDias(c.avisos?.pagos, d.avisos.pagos),
       acta: listaDias(c.avisos?.acta, d.avisos.acta)
+    },
+    diasEspeciales: {
+      habiles: listaFechas(c.diasEspeciales?.habiles),
+      noHabiles: listaFechas(c.diasEspeciales?.noHabiles)
     },
     avisosEtapa: c.avisosEtapa === undefined ? d.avisosEtapa : Boolean(c.avisosEtapa),
     envioActivo: Boolean(c.envioActivo),

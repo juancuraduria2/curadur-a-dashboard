@@ -4,7 +4,7 @@
 // Usado por /api/administrativo, /api/portal y /api/recordatorios para
 // que el equipo, el cliente y los correos vean exactamente lo mismo.
 
-import { fechaExcel, habilesEntre, hoyBogota, sumarHabiles } from './fechas.js';
+import { fechaExcel, fijarDiasEspeciales, habilesEntre, hoyBogota, sumarHabiles } from './fechas.js';
 import { leerJSON, leerVarios, redis } from './redis.js';
 
 // ---------- Configuración (editable desde la pestaña "Configuración") ----------
@@ -23,17 +23,26 @@ export const CONFIG_POR_DEFECTO = {
     acta: [10, 5, 2, 0]
   },
   avisosEtapa: true,         // avisar al cliente cuando su proyecto cambia de etapa
+  // Días especiales (AAAA-MM-DD). Diciembre 2026: se trabajan los sábados
+  // 28 nov, 12 y 19 dic, y se descansa el 7, 24 y 31 de diciembre.
+  diasEspeciales: {
+    habiles: ['2026-11-28', '2026-12-12', '2026-12-19'],
+    noHabiles: ['2026-12-07', '2026-12-24', '2026-12-31']
+  },
   envioActivo: false,        // false = modo prueba: se registra lo que se enviaría pero no sale ningún correo
   copiaA: ''                 // correo interno que recibe copia oculta de cada recordatorio
 };
 
 export async function leerConfig() {
   const { metaLdfDias, ...guardada } = await leerJSON(CLAVE_CONFIG, {}); // metaLdfDias: versión anterior
-  return {
+  const config = {
     ...CONFIG_POR_DEFECTO,
     ...guardada,
-    avisos: { ...CONFIG_POR_DEFECTO.avisos, ...(guardada.avisos || {}) }
+    avisos: { ...CONFIG_POR_DEFECTO.avisos, ...(guardada.avisos || {}) },
+    diasEspeciales: guardada.diasEspeciales || CONFIG_POR_DEFECTO.diasEspeciales
   };
+  fijarDiasEspeciales(config.diasEspeciales); // todos los cálculos de días hábiles los usan
+  return config;
 }
 
 // ---------- Requisitos de legal y debida forma ----------

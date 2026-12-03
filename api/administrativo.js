@@ -271,7 +271,7 @@ export default async (req, res) => {
             adjuntos.push({ nombre: nombreValla(campos.radicado || radicado), tipo: 'application/pdf', base64: pdf.toString('base64') });
             await redis(['HSET', CLAVE_VALLAS, radicado, JSON.stringify(campos)]);
           }
-          await enviarCorreo({ de, para, asunto, html: textoACorreo(texto, { boton: tipo !== 'acta' }), copiaA: config.copiaA, adjuntos });
+          await enviarCorreo({ de, para, asunto, html: textoACorreo(texto, { responder: tipo !== 'acta' }), copiaA: config.copiaA, adjuntos });
         } catch (e) {
           return res.status(e.sinPermiso ? 409 : 502).json({ success: false, codigo: e.sinPermiso ? 'sin_permiso' : 'error_envio', error: e.message });
         }

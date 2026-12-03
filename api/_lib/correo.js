@@ -70,7 +70,7 @@ export async function enviarCorreo(opciones, reintento = true) {
 // imagen de la Curaduría. Todo se escapa: el texto nunca se trata como HTML.
 // Líneas que empiezan con "•" o "-" se muestran como lista; los enlaces al portal se vuelven botón.
 // Formato: **texto** en negrilla; un párrafo que empieza con [rojo] sale en rojo y negrilla.
-export function textoACorreo(texto, { boton = true } = {}) {
+export function textoACorreo(texto, { boton = true, responder = true } = {}) {
   const negrilla = (t) => t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   const bloques = String(texto || '').replace(/\r/g, '').split(/\n{2,}/);
   const html = bloques.map(b => {
@@ -90,9 +90,10 @@ export function textoACorreo(texto, { boton = true } = {}) {
 <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:10px;overflow:hidden;max-width:600px">
 ${ENCABEZADO_CORREO}
 <tr><td style="padding:28px">${html}
-${boton ? `<p style="margin:8px 0 0"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>` : ''}
+${boton ? `<p style="margin:8px 0 0"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Hacer seguimiento a mi proyecto</a></p>
+<p style="margin:8px 0 0;font-size:13px;color:#666">Ingrese con su número de radicado y el nombre del solicitante.</p>` : ''}
 </td></tr>
-<tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Curaduría Urbana N.° 2 de Pereira${boton ? " · Puede responder este correo si tiene preguntas." : ""}</td></tr>
+<tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Curaduría Urbana N.° 2 de Pereira${responder ? " · Puede responder este correo si tiene preguntas." : ""}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 

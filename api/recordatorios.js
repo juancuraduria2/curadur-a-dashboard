@@ -55,7 +55,8 @@ ${ENCABEZADO_CORREO}
 <p style="margin:0 0 16px">${nombre}:</p>
 <p style="margin:0 0 16px">Le informamos que su proyecto con radicado <strong>${escapar(p.radicado)}</strong> avanzó de etapa.</p>
 <p style="margin:0 0 24px">${TEXTO_ETAPA[estado]}</p>
-<p style="margin:0 0 24px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>
+<p style="margin:0 0 6px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Hacer seguimiento a mi proyecto</a></p>
+<p style="margin:0 0 24px;font-size:13px;color:#666">Ingrese con su número de radicado y el nombre del solicitante.</p>
 <p style="margin:0;font-size:13px;color:#777">Ingrese con su número de radicado y el nombre del solicitante.</p>
 </td></tr>
 <tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Este es un mensaje automático informativo; no reemplaza las notificaciones oficiales del trámite.</td></tr>
@@ -100,7 +101,8 @@ ${ENCABEZADO_CORREO}
 <p style="margin:0 0 16px">${nombre}:</p>
 <p style="margin:0 0 16px">Le recordamos que el plazo para <strong>${escapar(v.etiqueta.charAt(0).toLowerCase() + v.etiqueta.slice(1))}</strong> del radicado <strong>${escapar(p.radicado)}</strong> ${textoPlazo(v.diasRestantes)}: <strong>${aTextoCorto(v.limite)}</strong>.</p>
 <p style="margin:0 0 20px">${instruccionesDe(v)}</p>
-<p style="margin:0 0 24px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Consultar mi proyecto</a></p>
+<p style="margin:0 0 6px"><a href="${PORTAL_URL}" style="background:#c62828;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block">Hacer seguimiento a mi proyecto</a></p>
+<p style="margin:0 0 24px;font-size:13px;color:#666">Ingrese con su número de radicado y el nombre del solicitante.</p>
 <p style="margin:0;font-size:13px;color:#777">En la consulta puede ver la etapa de su trámite y los documentos pendientes, con su número de radicado y el nombre del solicitante.</p>
 </td></tr>
 <tr><td style="background:#fafafa;padding:16px 28px;font-size:12px;color:#888">Este es un mensaje automático. Si ya realizó el aporte, por favor ignore este correo.</td></tr>

@@ -108,7 +108,7 @@ async function recibirParte(req, res) {
     await enviarCorreo({
       de: REMITENTES.ldf, para: REMITENTES.ldf,
       asunto: `Nuevo documento del cliente — radicado ${sesion.radicado}: ${sesion.requisito || ''}`.trim(),
-      html: textoACorreo(texto),
+      html: textoACorreo(texto, { boton: false }),
       adjuntos: adjuntar ? [{ nombre: archivo.name, tipo: 'application/octet-stream', base64: datos.toString('base64') }] : []
     });
   } catch (e) { console.error('correo de aviso a LDF', e.message); }

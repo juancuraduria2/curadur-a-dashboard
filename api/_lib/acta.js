@@ -1,9 +1,7 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { FIRMAS } from './firmas-datos.js';
+import { CARLITO_REGULAR, CARLITO_BOLD, LOGO_PNG } from './recursos-acta.js';
 
 // ============================================
 // ACTA DE OBSERVACIONES Y CORRECCIONES (PDF)
@@ -20,8 +18,6 @@ import { FIRMAS } from './firmas-datos.js';
 //   otra línea      → párrafo dentro de la observación anterior
 //   **texto**       → negrilla
 
-const DIR = path.dirname(fileURLToPath(import.meta.url));
-const leer = (f) => fs.readFileSync(path.join(DIR, f));
 const imagenFirma = (k) => Buffer.from(FIRMAS[k], 'base64');
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -52,9 +48,9 @@ const limpio = (t) => String(t || '').replace(/[‐‑]/g, '-').replace(/[​﻿
 export async function generarActa(c) {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const normal = await pdf.embedFont(leer('fonts/Carlito-Regular.ttf'), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
-  const negrita = await pdf.embedFont(leer('fonts/Carlito-Bold.ttf'), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
-  const logo = await pdf.embedPng(leer('logo-curaduria2.png'));
+  const normal = await pdf.embedFont(Buffer.from(CARLITO_REGULAR, 'base64'), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
+  const negrita = await pdf.embedFont(Buffer.from(CARLITO_BOLD, 'base64'), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
+  const logo = await pdf.embedPng(Buffer.from(LOGO_PNG, 'base64'));
 
   const ANCHO = 612, ALTO = 792;
   const IZQ = 85, DER = 535, ARRIBA = 655, ABAJO = 78;

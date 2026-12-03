@@ -18,7 +18,10 @@ import { CARLITO_REGULAR, CARLITO_BOLD, LOGO_PNG } from './recursos-acta.js';
 //   otra línea      → párrafo dentro de la observación anterior
 //   **texto**       → negrilla
 
-const imagenFirma = (k) => Buffer.from(FIRMAS[k], 'base64');
+// Copia en un Uint8Array propio: pdf-lib lee el ArrayBuffer completo e ignora el
+// desplazamiento de los Buffer de Node (en producción eso daba 'SOI not found in JPEG').
+const bytes = (b64) => new Uint8Array(Buffer.from(b64, 'base64'));
+const imagenFirma = (k) => bytes(FIRMAS[k]);
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 export const fechaActa = (iso) => (iso ? `${iso.slice(8, 10)} ${MESES[parseInt(iso.slice(5, 7), 10) - 1]} ${iso.slice(0, 4)}` : '');
@@ -48,9 +51,9 @@ const limpio = (t) => String(t || '').replace(/[‐‑]/g, '-').replace(/[​﻿
 export async function generarActa(c) {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const normal = await pdf.embedFont(Buffer.from(CARLITO_REGULAR, 'base64'), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
-  const negrita = await pdf.embedFont(Buffer.from(CARLITO_BOLD, 'base64'), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
-  const logo = await pdf.embedPng(Buffer.from(LOGO_PNG, 'base64'));
+  const normal = await pdf.embedFont(bytes(CARLITO_REGULAR), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
+  const negrita = await pdf.embedFont(bytes(CARLITO_BOLD), { subset: false, features: { liga: false, clig: false, dlig: false, rlig: false } });
+  const logo = await pdf.embedPng(bytes(LOGO_PNG));
 
   const ANCHO = 612, ALTO = 792;
   const IZQ = 85, DER = 535, ARRIBA = 655, ABAJO = 78;

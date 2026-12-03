@@ -227,12 +227,17 @@ export async function leerProyectos({ incluirPrivados = false } = {}) {
   const headersData = await (await fetch(`${baseUrl}/range(address='A1:CZ1')`, auth)).json();
   const encabezados = (headersData.values && headersData.values[0]) || [];
 
-  // fechaInicioPagos (BB) se ubica junto a la fecha límite de pago, ver abajo
-  const definiciones = { ...CAMPOS, ...(incluirPrivados ? CAMPOS_PRIVADOS : {}), fechaInicioPagos: {} };
+  // fechaInicioPagos (BB, "FINALIZACION DE TRAMITE FECHA NOTIFICACION"): desde aquí
+  // corren los 30 días hábiles para aportar pagos
+  const definiciones = {
+    ...CAMPOS, ...(incluirPrivados ? CAMPOS_PRIVADOS : {}),
+    fechaInicioPagos: { incluye: ['FINALIZACION', 'NOTIFICACION'], excluye: ['ACTA', 'LIMITE'] }
+  };
   const { mapa, noEncontradas } = detectarColumnas(encabezados, definiciones);
-  // BB: fecha desde la que corren los 30 días hábiles para aportar pagos.
-  // Es la columna inmediatamente anterior a "FECHA LIMITE PAGO" (BC).
-  mapa.fechaInicioPagos = mapa.fechaLimitePago >= 1 ? mapa.fechaLimitePago - 1 : 53;
+  // Si no se encuentra por nombre, se toma la columna anterior a "FECHA LIMITE PAGO" (BC)
+  if (!(mapa.fechaInicioPagos >= 0)) mapa.fechaInicioPagos = mapa.fechaLimitePago >= 1 ? mapa.fechaLimitePago - 1 : 53;
+  const iNo = noEncontradas.indexOf('fechaInicioPagos');
+  if (iNo >= 0) noEncontradas.splice(iNo, 1);
 
   // 2. Datos (rango amplio hasta CZ para cubrir columnas futuras)
   const rangeData = await (await fetch(

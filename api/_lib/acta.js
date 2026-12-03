@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { FIRMAS } from './firmas-datos.js';
 
 // ============================================
 // ACTA DE OBSERVACIONES Y CORRECCIONES (PDF)
@@ -21,6 +22,7 @@ import fontkit from '@pdf-lib/fontkit';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const leer = (f) => fs.readFileSync(path.join(DIR, f));
+const imagenFirma = (k) => Buffer.from(FIRMAS[k], 'base64');
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 export const fechaActa = (iso) => (iso ? `${iso.slice(8, 10)} ${MESES[parseInt(iso.slice(5, 7), 10) - 1]} ${iso.slice(0, 4)}` : '');
@@ -32,7 +34,7 @@ export const REVISORES = {
 };
 const imagenRevisor = (clave) => {
   const k = String(clave || '').trim().toUpperCase();
-  return REVISORES[k] && fs.existsSync(path.join(DIR, 'firmas', `${k}.jpg`)) ? leer(`firmas/${k}.jpg`) : null;
+  return REVISORES[k] && FIRMAS[k] ? imagenFirma(k) : null;
 };
 
 const PIE_1 = 'Tel. 3454110 / 3454111   ·   Cel. (321) 6521692   ·   curaduria2pereira@gmail.com';
@@ -185,7 +187,7 @@ export async function generarActa(c) {
   // Firmas (no se parten entre páginas): firma del curador y etiquetas de los revisores
   if (y - 230 < ABAJO) nuevaPagina();
   parrafo([{ t: 'Cordialmente,' }], { alinear: 'izquierda', despues: 4 });
-  const firma = await pdf.embedJpg(leer('firmas/CURADOR.jpg'));
+  const firma = await pdf.embedJpg(imagenFirma('CURADOR'));
   const anchoFirma = 140, altoFirma = (firma.height / firma.width) * anchoFirma;
   y -= altoFirma;
   pagina.drawImage(firma, { x: IZQ, y, width: anchoFirma, height: altoFirma });
@@ -221,7 +223,7 @@ export async function generarActa(c) {
   parrafo([{ t: 'Firma del Solicitante: _______________________________________________' }], { alinear: 'izquierda', despues: 40 });
   // Notificadora: etiqueta de Valentina (control de términos) en todas las actas
   parrafo([{ t: 'Notificadora:', b: true }], { alinear: 'izquierda', despues: 6 });
-  const notificadora = await pdf.embedJpg(leer('firmas/VALENTINA.jpg'));
+  const notificadora = await pdf.embedJpg(imagenFirma('VALENTINA'));
   const anchoN = 215, altoN = (notificadora.height / notificadora.width) * anchoN;
   if (y - altoN < ABAJO) nuevaPagina();
   y -= altoN;

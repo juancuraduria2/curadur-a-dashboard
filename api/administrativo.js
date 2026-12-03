@@ -364,6 +364,7 @@ export default async (req, res) => {
     res.setHeader('Allow', 'GET, POST');
     return res.status(405).json({ success: false, error: 'Método no permitido' });
   } catch (error) {
+    console.error('administrativo', req.method, req.body?.accion || '', req.body?.radicado || '', error.stack || error.message);
     return res.status(500).json({ success: false, error: error.message });
   }
 };

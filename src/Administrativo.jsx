@@ -635,6 +635,26 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
     catch (e) { setPrevia(`Error: ${e.message}`); }
   };
   const pendienteBitacora = texto.includes('[PEGUE AQUÍ');
+  const MARCA_BITACORA = '[PEGUE AQUÍ LAS OBSERVACIONES DE LA BITÁCORA]';
+  const [bitacora, setBitacora] = useState(null); // { estado, archivo, secciones, error }
+  const traerBitacora = async (textoActual) => {
+    setBitacora({ estado: 'cargando' });
+    try {
+      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'bitacora', radicado: p.radicado }) });
+      setBitacora({ estado: r.texto ? 'ok' : 'vacia', archivo: r.archivo, secciones: r.secciones, aviso: r.aviso, texto: r.texto });
+      if (r.texto) {
+        setTexto(t => {
+          const base = textoActual ?? t;
+          if (base.includes(MARCA_BITACORA)) return base.replace(MARCA_BITACORA, r.texto);
+          const previo = bitacora?.texto;
+          return previo && base.includes(previo) ? base.replace(previo, r.texto) : base;
+        });
+      }
+    } catch (e) {
+      setBitacora({ estado: 'error', error: e.message });
+    }
+  };
+  useEffect(() => { if (tipo === 'acta') traerBitacora(textoInicial); }, []);
 
   const enviar = async () => {
     setEstado('enviando');
@@ -698,6 +718,21 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
                 <input type="checkbox" checked={adjuntarFormato} onChange={e => setAdjuntarFormato(e.target.checked)} />
                 📎 Adjuntar <a href="/formatos/solicitud-ampliacion-terminos.pdf" target="_blank" rel="noreferrer">Solicitud de ampliación de términos.pdf</a>
               </label>
+            )}
+            {tipo === 'acta' && bitacora && (
+              <div className={bitacora.estado === 'ok' ? 'adm-ok' : 'adm-aviso'} style={{ margin: '0 0 12px', fontSize: 13 }}>
+                {bitacora.estado === 'cargando' && 'Buscando la bitácora en SharePoint y leyendo las observaciones…'}
+                {bitacora.estado === 'ok' && (
+                  <>Observaciones tomadas de <a href={bitacora.archivo.url} target="_blank" rel="noreferrer"><b>{bitacora.archivo.nombre}</b></a>:{' '}
+                    {bitacora.secciones.map(x => `${x.tipo === 'arquitectonica' ? 'arquitectónica' : 'estructural'} (${x.n} observaciones${x.fecha ? `, ${x.fecha}` : ''})`).join(' y ')}.
+                    {' '}Revíselas antes de enviar.</>
+                )}
+                {bitacora.estado === 'vacia' && <>{bitacora.aviso} <a href={bitacora.archivo.url} target="_blank" rel="noreferrer">Abrir bitácora</a></>}
+                {bitacora.estado === 'error' && <>{bitacora.error} Puede pegar las observaciones a mano.</>}
+                {bitacora.estado !== 'cargando' && (
+                  <button className="adm-icon-btn" style={{ marginLeft: 8 }} onClick={() => traerBitacora()}><RefreshCw size={13} /> Volver a leer</button>
+                )}
+              </div>
             )}
             {pendienteBitacora && <div className="adm-aviso" style={{ margin: '0 0 12px' }}>Reemplace el texto entre corchetes por las observaciones de la bitácora antes de enviar.</div>}
             {estado === 'sin_buzon' && (

@@ -11,6 +11,7 @@ import {
 import { fechaExcel } from './_lib/fechas.js';
 import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
 import { generarValla } from './_lib/valla.js';
+import { buscarBitacora, descargarArchivo, extraerObservaciones, observacionesATexto, textoDeArchivo } from './_lib/bitacora.js';
 import { sitioId, tokenGraph } from './_lib/excel.js';
 import { CAMPOS_PLANTILLA, CLAVE_PLANTILLAS, PLANTILLAS_POR_DEFECTO, REMITENTES, correoValido, enviarCorreo, remitenteDe, textoACorreo } from './_lib/correo.js';
 
@@ -279,6 +280,23 @@ export default async (req, res) => {
         }
         await guardarJSON(CLAVE_PLANTILLAS, actuales);
         return res.status(200).json({ success: true, plantilla: actuales[tipo] || PLANTILLAS_POR_DEFECTO[tipo] });
+      }
+
+      // Observaciones del acta tomadas de la bitácora del proyecto en SharePoint
+      if (body.accion === 'bitacora') {
+        const radicado = String(body.radicado || '').trim().slice(0, 40);
+        if (!radicado) return res.status(400).json({ success: false, error: 'Radicado inválido' });
+        const archivo = await buscarBitacora(radicado);
+        if (!archivo) {
+          return res.status(404).json({ success: false, error: `No encontré en SharePoint una bitácora (Word o PDF) con el radicado ${radicado} en el nombre.` });
+        }
+        const texto = await textoDeArchivo(await descargarArchivo(archivo.id), archivo.name);
+        const secciones = extraerObservaciones(texto);
+        const info = { nombre: archivo.name, url: archivo.webUrl, modificado: archivo.lastModifiedDateTime };
+        if (!secciones.length) {
+          return res.status(200).json({ success: true, archivo: info, secciones: [], texto: '', aviso: 'Encontré la bitácora pero no reconocí revisiones arquitectónicas ni estructurales con observaciones.' });
+        }
+        return res.status(200).json({ success: true, archivo: info, secciones: secciones.map(({ tipo, titulo, fecha, encabezado, items }) => ({ tipo, titulo, fecha, encabezado, n: items.length })), texto: observacionesATexto(secciones) });
       }
 
       // Vista previa / guardado de la valla informativa

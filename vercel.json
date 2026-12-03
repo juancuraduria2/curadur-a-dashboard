@@ -2,9 +2,20 @@
   "buildCommand": "npm install && npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/consulta", "destination": "/index.html" }
+    {
+      "source": "/consulta",
+      "destination": "/index.html"
+    }
   ],
   "crons": [
-    { "path": "/api/recordatorios", "schedule": "0 12 * * *" }
-  ]
+    {
+      "path": "/api/recordatorios",
+      "schedule": "0 12 * * *"
+    }
+  ],
+  "functions": {
+    "api/administrativo.js": {
+      "includeFiles": "node_modules/pdf-parse/lib/pdf.js/v1.10.100/build/**"
+    }
+  }
 }

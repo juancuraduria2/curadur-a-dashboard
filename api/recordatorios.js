@@ -1,6 +1,6 @@
 import { verificarToken, puedeAdministrativo } from './_lib/auth.js';
 import { leerProyectos } from './_lib/excel.js';
-import { PORTAL_URL, correoValido, enviarCorreo, escapar, remitenteDe } from './_lib/correo.js';
+import { ENCABEZADO_CORREO, PORTAL_URL, correoValido, enviarCorreo, escapar, remitenteDe } from './_lib/correo.js';
 import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
 import { redis } from './_lib/redis.js';
 import { aTextoCorto, esHabil, hoyBogota } from './_lib/fechas.js';
@@ -50,7 +50,7 @@ function plantillaEtapa({ p, estado }) {
   return `<!DOCTYPE html><html><body style="margin:0;background:#f5f5f5;font-family:Segoe UI,Arial,sans-serif;color:#333">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0"><tr><td align="center">
 <table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:10px;overflow:hidden;max-width:560px">
-<tr><td style="background:#c62828;color:#fff;padding:20px 28px;font-size:18px;font-weight:600">Curaduría Urbana N.° 2 de Pereira</td></tr>
+${ENCABEZADO_CORREO}
 <tr><td style="padding:28px">
 <p style="margin:0 0 16px">${nombre}:</p>
 <p style="margin:0 0 16px">Le informamos que su proyecto con radicado <strong>${escapar(p.radicado)}</strong> avanzó de etapa.</p>
@@ -95,7 +95,7 @@ function plantillaCorreo({ p, v }) {
   return `<!DOCTYPE html><html><body style="margin:0;background:#f5f5f5;font-family:Segoe UI,Arial,sans-serif;color:#333">
 <table width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0"><tr><td align="center">
 <table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:10px;overflow:hidden;max-width:560px">
-<tr><td style="background:#c62828;color:#fff;padding:20px 28px;font-size:18px;font-weight:600">Curaduría Urbana N.° 2 de Pereira</td></tr>
+${ENCABEZADO_CORREO}
 <tr><td style="padding:28px">
 <p style="margin:0 0 16px">${nombre}:</p>
 <p style="margin:0 0 16px">Le recordamos que el plazo para <strong>${escapar(v.etiqueta.charAt(0).toLowerCase() + v.etiqueta.slice(1))}</strong> del radicado <strong>${escapar(p.radicado)}</strong> ${textoPlazo(v.diasRestantes)}: <strong>${aTextoCorto(v.limite)}</strong>.</p>

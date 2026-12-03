@@ -11,7 +11,9 @@ import {
 import { fechaExcel } from './_lib/fechas.js';
 import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
 import { generarValla } from './_lib/valla.js';
-import { buscarBitacora, descargarArchivo, extraerObservaciones, observacionesATexto, textoDeArchivo } from './_lib/bitacora.js';
+import { buscarBitacora, descargarArchivo, extraerObservaciones, observacionesATexto, seccionATextoActa, textoDeArchivo } from './_lib/bitacora.js';
+import { generarActa } from './_lib/acta.js';
+import { sumarHabiles } from './_lib/fechas.js';
 import { sitioId, tokenGraph } from './_lib/excel.js';
 import { CAMPOS_PLANTILLA, CLAVE_PLANTILLAS, PLANTILLAS_POR_DEFECTO, REMITENTES, correoValido, enviarCorreo, remitenteDe, textoACorreo } from './_lib/correo.js';
 
@@ -40,6 +42,12 @@ const TIPOS_CORREO = {
 };
 const ESTADOS_DOC = ['faltante', 'recibido', 'no_aplica'];
 const txt = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const CLAVE_ACTAS = 'adm:actas';                  // datos del acta editados por radicado
+const CAMPOS_ACTA = ['radicado', 'fechaActa', 'fechaRadicacion', 'tratamiento', 'solicitante', 'identificacion', 'telefono', 'direccion', 'modalidad', 'matricula', 'fichaCatastral', 'arquitectonicas', 'estructurales', 'fechaLimite', 'curador'];
+const limpiarActa = (c = {}) => Object.fromEntries(CAMPOS_ACTA.filter(k => c[k] !== undefined)
+  .map(k => [k, ['arquitectonicas', 'estructurales'].includes(k) ? String(c[k] || '').slice(0, 60000) : txt(c[k], 300)]));
+const nombreActa = (rad) => `ACTA DE OBSERVACIONES RAD. ${rad}.pdf`;
+
 const CAMPOS_VALLA = ['curador', 'cargo', 'radicado', 'fecha', 'uso', 'descripcion'];
 const limpiarValla = (c = {}) => Object.fromEntries(CAMPOS_VALLA.filter(k => c[k] !== undefined).map(k => [k, txt(c[k], k === 'descripcion' ? 400 : 120)]));
 const nombreValla = (rad) => `Valla informativa - radicado ${rad}.pdf`;
@@ -147,11 +155,12 @@ export default async (req, res) => {
         return rad && habilesEntre(rad, hoy) <= 260;
       });
 
-      const [documentos, desistimientos, correosPlano, vallas] = await Promise.all([
+      const [documentos, desistimientos, correosPlano, vallas, actas] = await Promise.all([
         leerDocumentos(relevantes.map(p => p.radicado)),
         leerDesistimientos(),
         redis(['HGETALL', CLAVE_CORREOS]),
-        hashJSON(CLAVE_VALLAS)
+        hashJSON(CLAVE_VALLAS),
+        hashJSON(CLAVE_ACTAS)
       ]);
       const correosEnviados = {};
       for (let i = 0; i < (correosPlano || []).length; i += 2) {
@@ -162,7 +171,7 @@ export default async (req, res) => {
         documentos: documentos[normalizarRadicado(p.radicado)]
       }));
 
-      const privados = ['solicitante', 'documento', 'correo', 'telefono', 'direccion', 'modalidad', 'uso', 'descripcion', 'fechaLimiteValla', 'fechaAporteValla'];
+      const privados = ['solicitante', 'documento', 'correo', 'telefono', 'direccion', 'modalidad', 'matricula', 'fichaCatastral', 'uso', 'descripcion', 'fechaLimiteValla', 'fechaAporteValla'];
       return res.status(200).json({
         success: true,
         hoy,
@@ -173,10 +182,14 @@ export default async (req, res) => {
         desistimientos,
         correosEnviados,
         vallas,
+        actas,
+        actaLimiteHoy: sumarHabiles(hoy, config.diasActa),  // fecha límite si el acta se notifica hoy
         columnas: Object.fromEntries(privados.map(c => [c, excel.columnas[c]])),
         columnasNoEncontradas: excel.noEncontradas.filter(c => privados.includes(c)),
         remitentes: REMITENTES,
         plantillasCorreo: Object.fromEntries(Object.entries({ ...PLANTILLAS_POR_DEFECTO, ...((await leerJSON(CLAVE_PLANTILLAS, {})) || {}) })
+          // una plantilla del acta guardada con el formato anterior (observaciones en el correo) se reemplaza por la oficial
+          .map(([k, v]) => [k, k === 'acta' && String(v.texto || '').includes('{observaciones}') ? PLANTILLAS_POR_DEFECTO.acta : v])
           .map(([k, v]) => [k, { ...v, texto: String(v.texto || '').replaceAll('la cédula o NIT del solicitante', 'el nombre del solicitante') }])),
         plantillasPorDefecto: PLANTILLAS_POR_DEFECTO,
         camposPlantilla: CAMPOS_PLANTILLA,
@@ -245,13 +258,20 @@ export default async (req, res) => {
         const de = remitenteDe(tipo);
         try {
           const adjuntos = tipo === 'recordatorio_acta' && body.adjuntarFormato ? [FORMATO_AMPLIACION] : [];
+          if (tipo === 'acta' && body.adjuntarActa && body.actaCampos) {
+            const campos = limpiarActa(body.actaCampos);
+            const pdf = await generarActa(campos);
+            adjuntos.unshift({ nombre: nombreActa(campos.radicado || radicado), tipo: 'application/pdf', base64: pdf.toString('base64') });
+            await redis(['HSET', CLAVE_ACTAS, radicado, JSON.stringify(campos)]);
+          }
+          if (tipo === 'acta' && body.adjuntarFormato) adjuntos.push(FORMATO_AMPLIACION);
           if (['valla', 'recordatorio_valla'].includes(tipo) && body.adjuntarValla && body.vallaCampos) {
             const campos = limpiarValla(body.vallaCampos);
             const pdf = await generarValla(campos);
             adjuntos.push({ nombre: nombreValla(campos.radicado || radicado), tipo: 'application/pdf', base64: pdf.toString('base64') });
             await redis(['HSET', CLAVE_VALLAS, radicado, JSON.stringify(campos)]);
           }
-          await enviarCorreo({ de, para, asunto, html: textoACorreo(texto), copiaA: config.copiaA, adjuntos });
+          await enviarCorreo({ de, para, asunto, html: textoACorreo(texto, { boton: tipo !== 'acta' }), copiaA: config.copiaA, adjuntos });
         } catch (e) {
           return res.status(e.sinPermiso ? 409 : 502).json({ success: false, codigo: e.sinPermiso ? 'sin_permiso' : 'error_envio', error: e.message });
         }
@@ -296,7 +316,24 @@ export default async (req, res) => {
         if (!secciones.length) {
           return res.status(200).json({ success: true, archivo: info, secciones: [], texto: '', aviso: 'Encontré la bitácora pero no reconocí revisiones arquitectónicas ni estructurales con observaciones.' });
         }
-        return res.status(200).json({ success: true, archivo: info, secciones: secciones.map(({ tipo, titulo, fecha, encabezado, items }) => ({ tipo, titulo, fecha, encabezado, n: items.length })), texto: observacionesATexto(secciones) });
+        const deTipo = (t) => secciones.find(x => x.tipo === t);
+        return res.status(200).json({
+          success: true, archivo: info,
+          secciones: secciones.map(({ tipo, titulo, fecha, encabezado, items }) => ({ tipo, titulo, fecha, encabezado, n: items.length })),
+          texto: observacionesATexto(secciones),
+          arquitectonicas: deTipo('arquitectonica') ? seccionATextoActa(deTipo('arquitectonica')) : '',
+          estructurales: deTipo('estructural') ? seccionATextoActa(deTipo('estructural')) : ''
+        });
+      }
+
+      // Vista previa / guardado del acta de observaciones en PDF
+      if (body.accion === 'acta') {
+        const radicado = normalizarRadicado(body.radicado);
+        if (!radicado) return res.status(400).json({ success: false, error: 'Radicado inválido' });
+        const campos = limpiarActa(body.campos);
+        if (body.guardar) await redis(['HSET', CLAVE_ACTAS, radicado, JSON.stringify(campos)]);
+        const pdf = await generarActa(campos);
+        return res.status(200).json({ success: true, nombre: nombreActa(campos.radicado || radicado), base64: pdf.toString('base64') });
       }
 
       // Vista previa / guardado de la valla informativa

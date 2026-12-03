@@ -94,6 +94,12 @@ export const CAMPOS_PRIVADOS = {
   modalidad: { alternativas: [
     { incluye: ['MODALIDAD'] }, { incluye: ['TIPO', 'LICENCIA'], excluye: ['FECHA'] }, { incluye: ['TIPO', 'TRAMITE'] }
   ] },
+  matricula: { alternativas: [
+    { incluye: ['MATRICULA', 'INMOBILIARIA'] }, { incluye: ['MATRICULA'], excluye: ['PROFESIONAL', 'TARJETA'] }
+  ] },
+  fichaCatastral: { alternativas: [
+    { incluye: ['FICHA', 'CATASTRAL'] }, { incluye: ['FICHA'] }, { incluye: ['CATASTRAL'] }, { incluye: ['CODIGO', 'PREDIAL'] }
+  ] },
   uso: { alternativas: [
     { incluye: ['USO', 'SOLICITADO'] }, { incluye: ['USO'], excluye: ['FECHA', 'SUELO'] }
   ] },

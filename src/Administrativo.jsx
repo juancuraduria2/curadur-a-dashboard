@@ -227,6 +227,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
 
   const actualizarCorreo = (clave, registro) => setDatos(d => ({ ...d, correosEnviados: { ...(d.correosEnviados || {}), [clave]: registro } }));
   const actualizarPlantilla = (tipo, plantilla) => setDatos(d => ({ ...d, plantillasCorreo: { ...d.plantillasCorreo, [tipo]: plantilla } }));
+  datosGlobales = datos;
   const comunes = { datos, api, usuario, onDesist: actualizarDesist, onCorreo: actualizarCorreo, onPlantilla: actualizarPlantilla };
 
   return (
@@ -486,6 +487,38 @@ const AREA_CORREO = { faltantes: 'Legal y debida forma', acta: 'Control de térm
 // Reemplaza {campo} por su valor; los campos desconocidos se dejan tal cual
 const rellenar = (plantilla, valores) => String(plantilla || '').replace(/\{([a-z_]+)\}/g, (m, k) => (valores[k] ?? m));
 
+// Fechas como en el acta oficial: "03 Diciembre 2026"
+const MESES_ACTA = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const fechaActaTexto = (iso) => (iso ? `${iso.slice(8, 10)} ${MESES_ACTA[parseInt(iso.slice(5, 7), 10) - 1]} ${iso.slice(0, 4)}` : '');
+let datosGlobales = {};
+
+// Datos con que arranca el acta en PDF: lo guardado antes o lo que trae el Excel
+const camposActa = (datos, p) => ({
+  radicado: p.radicado,
+  fechaActa: fechaActaTexto(datos.hoy),
+  fechaRadicacion: fechaActaTexto(p.fechaRadicacion),
+  tratamiento: 'Señor(a):',
+  solicitante: String(p.solicitante || '').toUpperCase(),
+  identificacion: p.documento || '',
+  telefono: p.telefono || '',
+  direccion: String(p.direccion || '').toUpperCase(),
+  modalidad: String(p.modalidad || '').toUpperCase(),
+  matricula: p.matricula || '',
+  fichaCatastral: p.fichaCatastral || '',
+  arquitectonicas: '',
+  estructurales: '',
+  fechaLimite: fechaActaTexto(datos.actaLimiteHoy).toUpperCase(),
+  curador: 'LUIS FERNANDO MONTES POSADA',
+  ...(datos.actas?.[claveRad(p.radicado)] || {})
+});
+
+const CAMPOS_ACTA_UI = [
+  ['fechaActa', 'Fecha del acta'], ['fechaLimite', 'Fecha límite (30 días hábiles)'], ['fechaRadicacion', 'Fecha de radicación'],
+  ['tratamiento', 'Tratamiento (Señor:/Señora:)'], ['solicitante', 'Solicitante'], ['identificacion', 'Identificación'],
+  ['telefono', 'Teléfono'], ['direccion', 'Dirección del predio'], ['modalidad', 'Solicitud (licencia y modalidad)'],
+  ['matricula', 'Matrícula inmobiliaria'], ['fichaCatastral', 'Ficha catastral'], ['curador', 'Curador']
+];
+
 function valoresCorreo(tipo, p, usuario, items) {
   const tipoPlazo = tipo === 'acta' ? 'acta' : 'ldf';
   const v = p.vencimientos.find(x => x.tipo === tipoPlazo);
@@ -497,7 +530,14 @@ function valoresCorreo(tipo, p, usuario, items) {
     portal: PORTAL_URL,
     firma: firma(usuario, AREA_CORREO[tipo])
   };
-  if (tipo === 'acta') return { ...comunes, observaciones: '[PEGUE AQUÍ LAS OBSERVACIONES DE LA BITÁCORA]' };
+  if (tipo === 'acta') {
+    return {
+      ...comunes,
+      solicitante: String(p.solicitante || 'solicitante').toUpperCase(),
+      fecha_hoy: fechaActaTexto(datosGlobales.hoy).toUpperCase(),
+      fecha_limite: fechaActaTexto(datosGlobales.actaLimiteHoy).toUpperCase()
+    };
+  }
   const aplicables = (items || []).filter(d => d.estado !== 'no_aplica');
   const faltan = aplicables.filter(d => d.estado !== 'recibido');
   return {
@@ -516,6 +556,7 @@ function correoDesdePlantilla(datos, tipo, p, usuario, items) {
 
 // Editor de la plantilla: Johana edita la de faltantes, Valentina la del acta
 const NOMBRES_CAMPO = {
+  fecha_hoy: 'Fecha de hoy',
   solicitante: 'Solicitante', radicado: 'Radicado', faltantes: 'Lista de faltantes', recibidos: 'N.° recibidos',
   total: 'N.° requisitos', fecha_limite: 'Fecha límite', dias_restantes: 'Días restantes', portal: 'Enlace al portal',
   firma: 'Firma', observaciones: 'Observaciones (bitácora)'
@@ -619,7 +660,7 @@ function textoValla(p, usuario) {
   ].join('\n\n');
 }
 
-function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado, onCerrar, formato, valla }) {
+function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado, onCerrar, formato, valla, acta }) {
   const [para, setPara] = useState(String(p.correo || '').split(/[;,\s]+/)[0] || '');
   const [asunto, setAsunto] = useState(asuntoInicial);
   const [texto, setTexto] = useState(textoInicial);
@@ -637,29 +678,35 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
   const pendienteBitacora = texto.includes('[PEGUE AQUÍ');
   const MARCA_BITACORA = '[PEGUE AQUÍ LAS OBSERVACIONES DE LA BITÁCORA]';
   const [bitacora, setBitacora] = useState(null); // { estado, archivo, secciones, error }
-  const traerBitacora = async (textoActual) => {
+  // Acta en PDF: datos editables + observaciones leídas de la bitácora
+  const [actaCampos, setActaCampos] = useState(acta || null);
+  const [adjuntarActa, setAdjuntarActa] = useState(Boolean(acta));
+  const [editandoActa, setEditandoActa] = useState(false);
+  const traerBitacora = async (forzar = false) => {
     setBitacora({ estado: 'cargando' });
     try {
       const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'bitacora', radicado: p.radicado }) });
-      setBitacora({ estado: r.texto ? 'ok' : 'vacia', archivo: r.archivo, secciones: r.secciones, aviso: r.aviso, texto: r.texto });
+      setBitacora({ estado: r.texto ? 'ok' : 'vacia', archivo: r.archivo, secciones: r.secciones, aviso: r.aviso });
       if (r.texto) {
-        setTexto(t => {
-          const base = textoActual ?? t;
-          if (base.includes(MARCA_BITACORA)) return base.replace(MARCA_BITACORA, r.texto);
-          const previo = bitacora?.texto;
-          return previo && base.includes(previo) ? base.replace(previo, r.texto) : base;
-        });
+        setActaCampos(c => (forzar || !(c.arquitectonicas || c.estructurales)
+          ? { ...c, arquitectonicas: r.arquitectonicas, estructurales: r.estructurales } : c));
       }
     } catch (e) {
       setBitacora({ estado: 'error', error: e.message });
     }
   };
-  useEffect(() => { if (tipo === 'acta') traerBitacora(textoInicial); }, []);
+  useEffect(() => { if (tipo === 'acta' && acta) traerBitacora(false); }, []);
+  const sinObservaciones = adjuntarActa && actaCampos && !(actaCampos.arquitectonicas || '').trim() && !(actaCampos.estructurales || '').trim();
+  const verActa = async () => {
+    setPrevia('generando');
+    try { abrirPdf((await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'acta', radicado: p.radicado, campos: actaCampos }) })).base64); setPrevia(''); }
+    catch (e) { setPrevia(`Error: ${e.message}`); }
+  };
 
   const enviar = async () => {
     setEstado('enviando');
     try {
-      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'enviarCorreo', tipo, radicado: p.radicado, para, asunto, texto, adjuntarFormato, adjuntarValla, vallaCampos }) });
+      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'enviarCorreo', tipo, radicado: p.radicado, para, asunto, texto, adjuntarFormato, adjuntarValla, vallaCampos, adjuntarActa, actaCampos }) });
       onEnviado(r.clave, r.registro);
       setEstado('ok');
     } catch (e) {
@@ -685,9 +732,39 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
             <label className="adm-campo">Asunto
               <input value={asunto} onChange={e => setAsunto(e.target.value)} />
             </label>
-            <label className="adm-campo">Mensaje <span className="adm-mini">(puede editarlo antes de enviar)</span>
+            <label className="adm-campo">Mensaje <span className="adm-mini">(puede editarlo antes de enviar · **texto** = negrilla · un párrafo que empieza con [rojo] sale en rojo)</span>
               <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={16} />
             </label>
+            {actaCampos && (
+              <div className="adm-adjunto">
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+                  <input type="checkbox" checked={adjuntarActa} onChange={e => setAdjuntarActa(e.target.checked)} />
+                  📎 Adjuntar <b>ACTA DE OBSERVACIONES RAD. {actaCampos.radicado}.pdf</b>
+                </label>
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  <button className="adm-icon-btn" onClick={() => setEditandoActa(!editandoActa)}><Settings size={14} /> {editandoActa ? 'Ocultar acta' : 'Editar acta'}</button>
+                  <button className="adm-icon-btn" onClick={verActa} disabled={previa === 'generando'}><FileText size={14} /> {previa === 'generando' ? 'Generando…' : 'Ver PDF'}</button>
+                </div>
+                {previa.startsWith('Error') && <p className="error-msg">{previa}</p>}
+                {editandoActa && (
+                  <div className="adm-valla-campos">
+                    {CAMPOS_ACTA_UI.map(([k, n]) => (
+                      <label key={k} className="adm-campo" style={['direccion', 'modalidad'].includes(k) ? { gridColumn: '1 / -1' } : undefined}>{n}
+                        <input value={actaCampos[k] || ''} onChange={e => setActaCampos({ ...actaCampos, [k]: e.target.value })} />
+                      </label>
+                    ))}
+                    {[['arquitectonicas', 'Observaciones arquitectónicas'], ['estructurales', 'Observaciones estructurales']].map(([k, n]) => (
+                      <label key={k} className="adm-campo" style={{ gridColumn: '1 / -1' }}>{n}
+                        <textarea rows={12} value={actaCampos[k] || ''} onChange={e => setActaCampos({ ...actaCampos, [k]: e.target.value })} />
+                      </label>
+                    ))}
+                    <p className="adm-mini" style={{ gridColumn: '1 / -1' }}>
+                      "1." empieza una observación numerada, "•" una viñeta, una línea en MAYÚSCULAS terminada en ":" es un subtítulo y **texto** va en negrilla. Los cambios se guardan para este radicado al enviar.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
             {valla && (
               <div className="adm-adjunto">
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
@@ -723,17 +800,18 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
               <div className={bitacora.estado === 'ok' ? 'adm-ok' : 'adm-aviso'} style={{ margin: '0 0 12px', fontSize: 13 }}>
                 {bitacora.estado === 'cargando' && 'Buscando la bitácora en SharePoint y leyendo las observaciones…'}
                 {bitacora.estado === 'ok' && (
-                  <>Observaciones tomadas de <a href={bitacora.archivo.url} target="_blank" rel="noreferrer"><b>{bitacora.archivo.nombre}</b></a>:{' '}
+                  <>Observaciones del acta tomadas de <a href={bitacora.archivo.url} target="_blank" rel="noreferrer"><b>{bitacora.archivo.nombre}</b></a>:{' '}
                     {bitacora.secciones.map(x => `${x.tipo === 'arquitectonica' ? 'arquitectónica' : 'estructural'} (${x.n} observaciones${x.fecha ? `, ${x.fecha}` : ''})`).join(' y ')}.
                     {' '}Revíselas antes de enviar.</>
                 )}
                 {bitacora.estado === 'vacia' && <>{bitacora.aviso} <a href={bitacora.archivo.url} target="_blank" rel="noreferrer">Abrir bitácora</a></>}
-                {bitacora.estado === 'error' && <>{bitacora.error} Puede pegar las observaciones a mano.</>}
+                {bitacora.estado === 'error' && <>{bitacora.error} Puede escribir las observaciones en "Editar acta".</>}
                 {bitacora.estado !== 'cargando' && (
-                  <button className="adm-icon-btn" style={{ marginLeft: 8 }} onClick={() => traerBitacora()}><RefreshCw size={13} /> Volver a leer</button>
+                  <button className="adm-icon-btn" style={{ marginLeft: 8 }} onClick={() => traerBitacora(true)}><RefreshCw size={13} /> Volver a leer</button>
                 )}
               </div>
             )}
+            {sinObservaciones && bitacora?.estado !== 'cargando' && <div className="adm-aviso" style={{ margin: '0 0 12px' }}>El acta no tiene observaciones. Use "Volver a leer" o escríbalas en "Editar acta".</div>}
             {pendienteBitacora && <div className="adm-aviso" style={{ margin: '0 0 12px' }}>Reemplace el texto entre corchetes por las observaciones de la bitácora antes de enviar.</div>}
             {estado === 'sin_buzon' && (
               <div className="adm-aviso" style={{ margin: '0 0 12px' }}>
@@ -747,7 +825,7 @@ function CorreoModal({ p, tipo, de, asuntoInicial, textoInicial, api, onEnviado,
             {estado.startsWith('Error') && <p className="error-msg" style={{ margin: '0 0 12px' }}>{estado}</p>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button className="adm-btn sec" onClick={onCerrar}>Cancelar</button>
-              <button className="adm-btn" onClick={enviar} disabled={estado === 'enviando' || pendienteBitacora || !para}>
+              <button className="adm-btn" onClick={enviar} disabled={estado === 'enviando' || pendienteBitacora || sinObservaciones || !para}>
                 <Send size={15} /> {estado === 'enviando' ? 'Enviando…' : 'Enviar correo'}
               </button>
             </div>
@@ -924,6 +1002,7 @@ function ActasPagos({ datos, api, usuario, onDesist, onCorreo, onPlantilla }) {
           <CorreoModal p={redactar} tipo="acta" api={api} de={datos.remitentes?.control}
             asuntoInicial={correoDesdePlantilla(datos, 'acta', redactar, usuario).asunto}
             textoInicial={correoDesdePlantilla(datos, 'acta', redactar, usuario).texto}
+            acta={camposActa(datos, redactar)}
             onEnviado={onCorreo} onCerrar={() => setRedactar(null)} />
         )}
       </div>

@@ -402,6 +402,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 @media (max-width: 768px) {
   .header { padding: 12px 15px; flex-wrap: wrap; }
   .header h1 { font-size: 16px; flex: 1; }
+  .header-titulo { display: none; }
   .header-buttons { display: none; }
   .menu-toggle { display: flex; align-items: center; justify-content: center; }
   .menu-mobile { display: none; background: #b71c1c; padding: 15px; flex-direction: column; gap: 10px; width: 100%; }
@@ -646,33 +647,10 @@ const STYLES_LOGIN = `
 // COMPONENTE: LOGO INSTITUCIONAL SVG
 // ============================================
 
-const LogoInstitucional = ({ size = 'md', variant = 'dark' }) => {
-  const sizes = {
-    sm: { mark: 32, text: 16, sub: 8 },
-    md: { mark: 44, text: 22, sub: 10 },
-    lg: { mark: 60, text: 30, sub: 12 }
-  };
-  const s = sizes[size] || sizes.md;
-  const textColor = variant === 'light' ? '#ffffff' : '#1a1a1a';
-  const subColor = variant === 'light' ? 'rgba(255,255,255,0.7)' : '#666';
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-      <svg width={s.mark} height={s.mark} viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg">
-        <polygon points="8,10 30,10 30,32 22,50 8,50" fill="#c62828" />
-        <polygon points="30,10 52,10 52,50 38,50 30,32" fill="#1a1a1a" />
-        <polygon points="30,10 52,10 30,32" fill="#c62828" />
-      </svg>
-      <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1 }}>
-        <div style={{ fontSize: s.text, fontWeight: 800, color: textColor, letterSpacing: '-0.5px' }}>
-          CURADURÍA 2
-        </div>
-        <div style={{ fontSize: s.sub, fontWeight: 500, letterSpacing: '4px', color: subColor, marginTop: 4 }}>
-          PEREIRA
-        </div>
-      </div>
-    </div>
-  );
+// Logo oficial de la Curaduría (public/logo-curaduria2.png)
+const LogoInstitucional = ({ size = 'md' }) => {
+  const alto = { sm: 30, md: 48, lg: 64 }[size] || 48;
+  return <img src="/logo-curaduria2.png" alt="Curaduría 2 Pereira" style={{ height: alto, width: 'auto', display: 'block' }} />;
 };
 
 // ============================================
@@ -1614,7 +1592,7 @@ function App() {
     return (
       <div className="tecnico-selector">
         <style>{STYLES}</style>
-        <h1>Curaduría 2 Pereira</h1>
+        <img src="/logo-curaduria2.png" alt="Curaduría 2 Pereira" style={{ height: 56, margin: '0 auto 12px', display: 'block' }} />
         <div className="subtitle">Proyectos Estratégicos 2026</div>
         <div className="hint">Selecciona un técnico para ver su panorama de proyectos</div>
         <div className="tecnico-list">
@@ -1938,7 +1916,12 @@ function App() {
     <div className="app">
       <style>{STYLES + STYLES_TV}</style>
       <div className="header">
-        <h1>Dashboard Curaduría 2 Pereira</h1>
+        <h1 style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <span style={{ background: '#fff', borderRadius: 8, padding: '4px 10px', display: 'inline-flex' }}>
+            <img src="/logo-curaduria2.png" alt="Curaduría 2 Pereira" style={{ height: 30, display: 'block' }} />
+          </span>
+          <span className="header-titulo">Dashboard</span>
+        </h1>
         <div className="header-buttons">
           <div className="header-user">
             <div className="header-user-avatar">{inicialesUsuario(usuarioActual.nombre)}</div>

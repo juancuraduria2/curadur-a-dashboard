@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Search, FileText, Clock, CheckCircle, Calendar, ArrowLeft, Building2, Upload } from 'lucide-react';
+import { Search, FileText, Clock, CheckCircle, Calendar, ArrowLeft, Upload } from 'lucide-react';
 
 // ============================================
 // PORTAL DEL CLIENTE — /consulta
@@ -23,10 +23,10 @@ const colorDias = (d) => (d < 0 ? 'rojo' : d <= 2 ? 'rojo' : d <= 5 ? 'amarillo'
 const STYLES_PORTAL = `
 .portal { min-height: 100vh; background: #f4f5f7; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #263238; }
 .portal * { box-sizing: border-box; }
-.portal-header { background: #c62828; color: #fff; padding: 18px 20px; }
-.portal-header-inner { max-width: 760px; margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+.portal-header { background: #fff; color: #37474f; padding: 14px 20px; border-bottom: 4px solid #c62828; }
+.portal-header-inner { max-width: 760px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .portal-header h1 { font-size: 18px; margin: 0; font-weight: 600; }
-.portal-header p { font-size: 13px; margin: 2px 0 0; opacity: .85; }
+.portal-header p { font-size: 13px; margin: 0; color: #78909c; }
 .portal-main { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
 .portal-card { background: #fff; border-radius: 14px; padding: 22px; box-shadow: 0 2px 10px rgba(0,0,0,.05); margin-bottom: 16px; }
 .portal-card h2 { font-size: 17px; margin: 0 0 6px; }
@@ -150,9 +150,8 @@ export default function Portal() {
       <style>{STYLES_PORTAL}</style>
       <header className="portal-header">
         <div className="portal-header-inner">
-          <Building2 size={28} />
-          <div>
-            <h1>Curaduría Urbana N.° 2 de Pereira</h1>
+          <img src="/logo-curaduria2.png" alt="Curaduría 2 Pereira" style={{ height: 44 }} />
+          <div className="portal-header-txt">
             <p>Consulta del estado de su trámite</p>
           </div>
         </div>

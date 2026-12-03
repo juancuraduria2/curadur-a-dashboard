@@ -451,6 +451,8 @@ export function resumenProyecto(p, { config, columnasDisponibles, documentos, ho
     direccion: String(p.direccion || '').trim(),
     modalidad: String(p.modalidad || '').trim(),
     uso: String(p.uso || '').trim(),
+    matricula: String(p.matricula || '').trim(),
+    fichaCatastral: String(p.fichaCatastral || '').trim(),
     descripcion: String(p.descripcion || '').trim(),
     estado,
     estadoLabel: ETIQUETAS_ESTADO[estado] || estado,

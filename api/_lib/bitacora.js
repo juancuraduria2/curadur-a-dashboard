@@ -167,3 +167,18 @@ export function observacionesATexto(secciones) {
     return partes.join('\n\n');
   }).join('\n\n');
 }
+
+// Texto de una sección para el acta en PDF: numeradas "1." y viñetas "•".
+// Si la sección no trae números (p. ej. la estructural con viñetas), cada viñeta
+// de primer nivel se vuelve una observación numerada.
+export function seccionATextoActa(seccion) {
+  const hayNumeros = seccion.items.some(it => !it.viñeta && /^\d{1,2}\. /.test(it.texto));
+  let n = 0;
+  const lineas = [];
+  for (const it of seccion.items) {
+    if (!hayNumeros && it.viñeta) { n += 1; lineas.push('', `${n}. ${it.texto}`); continue; }
+    if (!it.viñeta && /^\d{1,2}\. /.test(it.texto)) { lineas.push('', it.texto); continue; }
+    lineas.push(it.viñeta ? `• ${it.texto}` : it.texto);
+  }
+  return lineas.join('\n').trim();
+}

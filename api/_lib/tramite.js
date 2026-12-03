@@ -16,6 +16,7 @@ export const CONFIG_POR_DEFECTO = {
   diasValla: 5,              // días hábiles desde la fecha de LDF para aportar la fotografía de la valla
   diasActa: 30,              // días hábiles para responder el acta de observaciones
   diasAmpliacionActa: 15,    // días hábiles adicionales si el cliente solicita ampliación
+  plazoMaximaLegal: 45,      // días hábiles que tiene la Curaduría para resolver, desde LDF
   avisos: {                  // días hábiles antes del vencimiento en que se envía recordatorio
     ldf: [10, 5, 2, 0],
     valla: [3, 1, 0],
@@ -467,6 +468,27 @@ export async function leerDesistimientos() {
   }
   return mapa;
 }
+
+// ---------- Fecha máxima legal (plazo de la Curaduría) ----------
+// 45 días hábiles desde la fecha de LDF. El reloj se detiene cuando se notifica el
+// acta de observaciones (y durante la ampliación) y vuelve a correr con los días
+// que quedaban desde que el cliente entrega la respuesta al acta.
+// Devuelve { fecha, pausada, usados }.
+
+export function maximaLegal(p, config) {
+  const ldf = fechaExcel(p.fechaLegal);
+  if (!ldf) return { fecha: null, pausada: false };
+  const plazo = config.plazoMaximaLegal || 45;
+  const acta = fechaExcel(p.actaObservaciones);
+  if (!acta || acta < ldf) return { fecha: sumarHabiles(ldf, plazo), pausada: false };
+  const usados = Math.min(habilesEntre(ldf, acta), plazo);
+  const respuesta = fechaExcel(p.fechaRespuestaActa);
+  if (!respuesta) return { fecha: null, pausada: true, usados };
+  return { fecha: sumarHabiles(respuesta, plazo - usados), pausada: false, usados };
+}
+
+// 'AAAA-MM-DD' → número de serie de Excel (lo que espera el dashboard)
+export const aSerialExcel = (iso) => (iso ? Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000 + 25569 : '');
 
 // Qué columnas privadas sí existen en el Excel
 export function columnasDisponiblesDe(noEncontradas) {

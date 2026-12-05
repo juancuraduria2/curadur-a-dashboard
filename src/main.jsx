@@ -135,8 +135,8 @@ const FESTIVOS_2026 = [
 // Días especiales de la Curaduría (sábados que se trabajan / días de descanso).
 // Llegan desde /api/excel-data y se editan en Administrativo › Recordatorios › Configuración.
 let DIAS_ESPECIALES = {
-  habiles: new Set(['2026-11-28', '2026-12-12', '2026-12-19']),
-  noHabiles: new Set(['2026-12-07', '2026-12-24', '2026-12-31'])
+  habiles: new Set(),
+  noHabiles: new Set()
 };
 const fijarDiasEspeciales = (d) => {
   if (!d) return;

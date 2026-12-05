@@ -28,12 +28,23 @@ export const CONFIG_POR_DEFECTO = {
   // Días especiales (AAAA-MM-DD). Diciembre 2026: se trabajan los sábados
   // 28 nov, 12 y 19 dic, y se descansa el 7, 24 y 31 de diciembre.
   diasEspeciales: {
-    habiles: ['2026-11-28', '2026-12-12', '2026-12-19'],
-    noHabiles: ['2026-12-07', '2026-12-24', '2026-12-31']
+    habiles: [],
+    noHabiles: []
   },
   envioActivo: false,        // false = modo prueba: se registra lo que se enviaría pero no sale ningún correo
   copiaA: ''                 // correo interno que recibe copia oculta de cada recordatorio
 };
+
+// Dic. 2026: el curador decidió no cambiar los términos (los sábados no cuentan y
+// los días entre semana sí). Se descartan las fechas especiales que se habían cargado.
+const DESCARTADOS = new Set(['2026-11-28', '2026-12-12', '2026-12-19', '2026-12-07', '2026-12-24', '2026-12-31']);
+function sinCalendarioDiciembre(d) {
+  if (!d) return null;
+  return {
+    habiles: (d.habiles || []).filter(f => !DESCARTADOS.has(f)),
+    noHabiles: (d.noHabiles || []).filter(f => !DESCARTADOS.has(f))
+  };
+}
 
 export async function leerConfig() {
   const { metaLdfDias, ...guardada } = await leerJSON(CLAVE_CONFIG, {}); // metaLdfDias: versión anterior
@@ -41,7 +52,7 @@ export async function leerConfig() {
     ...CONFIG_POR_DEFECTO,
     ...guardada,
     avisos: { ...CONFIG_POR_DEFECTO.avisos, ...(guardada.avisos || {}) },
-    diasEspeciales: guardada.diasEspeciales || CONFIG_POR_DEFECTO.diasEspeciales
+    diasEspeciales: sinCalendarioDiciembre(guardada.diasEspeciales) || CONFIG_POR_DEFECTO.diasEspeciales
   };
   fijarDiasEspeciales(config.diasEspeciales); // todos los cálculos de días hábiles los usan
   return config;

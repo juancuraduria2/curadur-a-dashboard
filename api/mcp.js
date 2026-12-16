@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { REVISORES } from './_lib/revisores.js';
+import { redisSet } from './_lib/informes.js';
 import { leerProyectos } from './_lib/excel.js';
 import { redis, leerJSON } from './_lib/redis.js';
 import { hoyBogota, habilesEntre, fechaExcel } from './_lib/fechas.js';
@@ -13,7 +15,8 @@ import {
 // Se agrega en Claude como conector personalizado con la URL
 //   https://curadur-a-dashboard.vercel.app/mcp/<MCP_TOKEN>
 // El token (variable de entorno MCP_TOKEN) es la llave: quien tenga la URL ve los datos.
-// Solo lectura: no cambia nada en el Excel, Redis ni envía correos.
+// No cambia el Excel ni envía correos. Lo único que guarda son los informes que se
+// comparten por WhatsApp (página /informe/<id>).
 
 const SERVIDOR = { name: 'curaduria2-pereira', version: '1.0.0' };
 const VERSIONES = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -237,6 +240,103 @@ const HERRAMIENTAS = [
     }
   },
   {
+    name: 'informe_productividad',
+    description: 'Productividad de cada arquitecto e ingeniero revisor en un periodo: proyectos asignados, revisiones hechas (1ª, 2ª, 3ª y final), días hábiles promedio de asignación a primera revisión, licencias expedidas en que participó, y su carga actual (proyectos activos y cuántos esperan su revisión, con el más antiguo). Úsala para informes de productividad del equipo técnico.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        desde: { type: 'string', description: 'AAAA-MM-DD (por defecto, primer día del mes actual)' },
+        hasta: { type: 'string', description: 'AAAA-MM-DD (por defecto, hoy)' },
+        revisor: { type: 'string', description: 'Iniciales para ver solo a uno, p. ej. "LAA"' }
+      }
+    },
+    async run(a = {}) {
+      const ctx = await cargar();
+      const desde = a.desde || `${ctx.hoy.slice(0, 8)}01`, hasta = a.hasta || ctx.hoy;
+      const enPeriodo = (v) => { const f = fechaExcel(v); return Boolean(f && f >= desde && f <= hasta); };
+      const habiles = (x, y) => { const f1 = fechaExcel(x), f2 = fechaExcel(y); return f1 && f2 && f2 >= f1 ? habilesEntre(f1, f2) : null; };
+      const ini = (v) => { const k = String(v || '').trim().toUpperCase(); return !k || k === '/' ? '' : k; };
+      const roles = [
+        { rol: 'Arquitecto', campo: 'nombreArquitecto', asignacion: 'fechaAsignacionArq', primera: 'fechaPrimeraRevArq',
+          otras: ['fechaSegundaRevArq', 'fechaTerceraRevArq', 'fechaRevFinalArq'], etapa: 'REV_ARQ' },
+        { rol: 'Ingeniero', campo: 'nombreIngeniero', asignacion: 'fechaIngresoIng', primera: 'fechaPrimeraRevIng',
+          otras: ['fechaSegundaRevEstr', 'fechaTerceraRevEstr'], etapa: 'REV_ESTR' }
+      ];
+      const por = {};
+      for (const p of ctx.excel.proyectos) {
+        const est = estadoDe(p);
+        for (const r of roles) {
+          const k = ini(p[r.campo]);
+          if (!k || (a.revisor && k !== String(a.revisor).trim().toUpperCase())) continue;
+          const x = por[k] ||= {
+            iniciales: k, nombre: REVISORES[k] || k, rol: r.rol, asignadosEnPeriodo: 0, primerasRevisiones: 0,
+            revisionesPosteriores: 0, revisionesTotales: 0, diasAsignacionAPrimera: [], licenciasExpedidas: 0,
+            activos: 0, esperandoSuRevision: 0, masAntiguoSinPrimeraRevision: null
+          };
+          if (enPeriodo(p[r.asignacion])) x.asignadosEnPeriodo++;
+          if (enPeriodo(p[r.primera])) {
+            x.primerasRevisiones++;
+            const d = habiles(p[r.asignacion], p[r.primera]);
+            if (d !== null && d <= 200) x.diasAsignacionAPrimera.push(d);
+          }
+          x.revisionesPosteriores += r.otras.filter(c => enPeriodo(p[c])).length;
+          if (est === 'EXPEDIDO' && enPeriodo(p.fechaLicencia)) x.licenciasExpedidas++;
+          if (!ESTADOS_FINALES.includes(est)) {
+            x.activos++;
+            if (est === r.etapa) x.esperandoSuRevision++;
+            const asig = fechaExcel(p[r.asignacion]);
+            if (asig && !fechaExcel(p[r.primera]) && est !== 'PENDIENTE_LDF') {
+              const dias = habilesEntre(asig, ctx.hoy);
+              if (dias <= 200 && (!x.masAntiguoSinPrimeraRevision || dias > x.masAntiguoSinPrimeraRevision.diasHabiles)) {
+                x.masAntiguoSinPrimeraRevision = { radicado: String(p.radicado).trim(), asignado: asig, diasHabiles: dias };
+              }
+            }
+          }
+        }
+      }
+      const lista = Object.values(por).map(x => {
+        const d = x.diasAsignacionAPrimera;
+        const { diasAsignacionAPrimera, ...resto } = x;
+        return { ...resto, revisionesTotales: x.primerasRevisiones + x.revisionesPosteriores,
+          promedioDiasHabilesAsignacionAPrimeraRevision: d.length ? +(d.reduce((s2, v) => s2 + v, 0) / d.length).toFixed(1) : null };
+      }).sort((x, y) => x.rol.localeCompare(y.rol) || y.revisionesTotales - x.revisionesTotales);
+      return {
+        periodo: { desde, hasta }, hoy: ctx.hoy, revisores: lista,
+        notas: 'Días hábiles de Colombia. "Revisiones posteriores" son 2ª, 3ª y revisión final registradas en el periodo. Las fechas salen del Excel Seguimiento Proyectos; si una fecha no se registró, no se cuenta.'
+      };
+    }
+  },
+  {
+    name: 'preparar_whatsapp',
+    description: 'Prepara el envío de un informe por WhatsApp. Publica el informe completo como página web privada (enlace difícil de adivinar, vence en 90 días) y devuelve, para cada destinatario, un enlace de WhatsApp con el mensaje ya escrito y el enlace al informe. El usuario toca el enlace y envía desde su propio WhatsApp. Antes de llamarla, muestra el informe al usuario y confirma los destinatarios y sus números. El contenido admite **negrilla**, títulos con ##, listas con "- " y tablas en formato | col | col |.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        titulo: { type: 'string', description: 'Título del informe' },
+        contenido: { type: 'string', description: 'Informe completo en texto (markdown sencillo)' },
+        mensaje: { type: 'string', description: 'Texto corto del WhatsApp (sin el enlace; se agrega solo)' },
+        destinatarios: {
+          type: 'array',
+          items: { type: 'object', properties: { nombre: { type: 'string' }, telefono: { type: 'string', description: 'Celular colombiano de 10 dígitos o con indicativo' } }, required: ['telefono'] }
+        }
+      },
+      required: ['titulo', 'contenido', 'destinatarios']
+    },
+    async run(a = {}) {
+      const id = crypto.randomBytes(12).toString('base64url');
+      await redisSet(id, { titulo: String(a.titulo).slice(0, 200), contenido: String(a.contenido).slice(0, 100000), creado: new Date().toISOString() });
+      const url = `https://curadur-a-dashboard.vercel.app/informe/${id}`;
+      const enlaces = (a.destinatarios || []).map(d => {
+        let tel = String(d.telefono || '').replace(/\D/g, '');
+        if (tel.length === 10) tel = `57${tel}`;
+        const saludo = d.nombre ? `Hola ${String(d.nombre).split(' ')[0]}, ` : '';
+        const texto = `${saludo}${a.mensaje || `te comparto el informe: ${a.titulo}.`}\n\n${url}`;
+        return { nombre: d.nombre || '', telefono: tel, valido: tel.length >= 11, whatsapp: `https://wa.me/${tel}?text=${encodeURIComponent(texto)}` };
+      });
+      return { informe: url, enlaces, instruccion: 'Muestra al usuario cada enlace de WhatsApp como enlace para tocar, con el nombre del destinatario.' };
+    }
+  },
+  {
     name: 'actividad_administrativa',
     description: 'Actividad reciente del módulo Administrativo: documentos que subieron los clientes por el portal, recordatorios automáticos enviados o simulados, último correo enviado por radicado y tipo, y posibles desistimientos con su estado.',
     inputSchema: { type: 'object', properties: { cantidad: { type: 'number', description: 'Cuántos registros recientes de cada lista (por defecto 50)' } } },
@@ -289,12 +389,12 @@ async function atender(m) {
       protocolVersion: VERSIONES.includes(pedida) ? pedida : VERSIONES[0],
       capabilities: { tools: {} },
       serverInfo: SERVIDOR,
-      instructions: 'Datos de la Curaduría Urbana N.° 2 de Pereira (licencias urbanísticas). Fuente: Excel "Seguimiento Proyectos" en SharePoint y el módulo Administrativo. Los plazos se cuentan en días hábiles de Colombia. Empieza por resumen_general para informes generales y usa proyecto para un radicado puntual. Solo lectura.'
+      instructions: 'Datos de la Curaduría Urbana N.° 2 de Pereira (licencias urbanísticas). Fuente: Excel "Seguimiento Proyectos" en SharePoint y el módulo Administrativo. Los plazos se cuentan en días hábiles de Colombia. Empieza por resumen_general para informes generales y usa proyecto para un radicado puntual. No modifica el Excel. Para compartir un informe por WhatsApp usa preparar_whatsapp después de que el usuario apruebe el texto y los destinatarios.'
     });
   }
   if (method === 'ping') return ok({});
   if (method === 'tools/list') {
-    return ok({ tools: HERRAMIENTAS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: true } })) });
+    return ok({ tools: HERRAMIENTAS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: name !== 'preparar_whatsapp' } })) });
   }
   if (method === 'tools/call') {
     const h = HERRAMIENTAS.find(x => x.name === params.name);
@@ -320,6 +420,11 @@ export default async function handler(req, res) {
 
   if (!tokenValido(req.query?.token)) return res.status(401).json({ error: 'No autorizado' });
 
+  if (req.method === 'GET' && req.query?.probar) { // PRUEBA TEMPORAL
+    const h = HERRAMIENTAS.find(x => x.name === req.query.probar);
+    try { const r = await h.run(req.query.args ? JSON.parse(req.query.args) : {}); return res.status(200).send(JSON.stringify(r).slice(0, 4000)); }
+    catch (e) { return res.status(200).send(`Error: ${e.stack}`); }
+  }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST (MCP Streamable HTTP)' });

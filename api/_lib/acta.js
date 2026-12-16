@@ -27,10 +27,8 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
 export const fechaActa = (iso) => (iso ? `${iso.slice(8, 10)} ${MESES[parseInt(iso.slice(5, 7), 10) - 1]} ${iso.slice(0, 4)}` : '');
 
 // Etiquetas de los profesionales (por las iniciales del Excel) y firma del curador
-export const REVISORES = {
-  DMUM: 'Diana Uribe', AMMF: 'Adriana Marulanda', LAA: 'Laura Arandia', MCMF: 'Camila Marulanda', MPMP: 'Maria Paula Montes',
-  CERA: 'Camilo Rodriguez', JOGL: 'Jorge Obed', ACU: 'Alejandra Calderon'
-};
+import { REVISORES } from './revisores.js';
+export { REVISORES };
 const imagenRevisor = (clave) => {
   const k = String(clave || '').trim().toUpperCase();
   return REVISORES[k] && FIRMAS[k] ? imagenFirma(k) : null;

@@ -7,6 +7,10 @@
       "destination": "/api/mcp?token=:token"
     },
     {
+      "source": "/informe/:id",
+      "destination": "/api/informe?id=:id"
+    },
+    {
       "source": "/consulta",
       "destination": "/index.html"
     }

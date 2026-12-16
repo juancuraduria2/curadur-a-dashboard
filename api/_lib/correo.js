@@ -41,7 +41,7 @@ export async function enviarCorreo(opciones, reintento = true) {
       message: {
         subject: asunto,
         body: { contentType: 'HTML', content: html },
-        toRecipients: [{ emailAddress: { address: para } }],
+        toRecipients: (Array.isArray(para) ? para : [para]).map(address => ({ emailAddress: { address } })),
         bccRecipients: copiaA ? [{ emailAddress: { address: copiaA } }] : [],
         replyTo: responderA ? [{ emailAddress: { address: responderA } }] : [],
         attachments: adjuntos.map(a => ({
@@ -77,6 +77,16 @@ export function textoACorreo(texto, { boton = true, responder = true } = {}) {
     const lineas = b.split('\n');
     if (lineas.every(l => /^\s*[•\-]\s+/.test(l))) {
       return `<ul style="margin:0 0 16px;padding-left:20px">${lineas.map(l => `<li style="margin:0 0 6px">${negrilla(escapar(l.replace(/^\s*[•\-]\s+/, '')))}</li>`).join('')}</ul>`;
+    }
+    if (lineas.length > 1 && lineas.every(l => /^\s*\|/.test(l))) {
+      const celdas = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map(c => negrilla(escapar(c.trim())));
+      const filas = lineas.filter(l => !/^\s*\|[\s:|-]+\|?\s*$/.test(l)).map(celdas);
+      const [cab, ...cuerpo] = filas;
+      const td = 'padding:6px 10px;border:1px solid #e0e0e0;font-size:13px';
+      return `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 16px;width:100%"><tr>${cab.map(c => `<th style="${td};background:#c62828;color:#fff;text-align:left">${c}</th>`).join('')}</tr>${cuerpo.map((f, i) => `<tr style="background:${i % 2 ? '#fafafa' : '#fff'}">${f.map(c => `<td style="${td}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+    }
+    if (/^#{1,4}\s+/.test(b) && lineas.length === 1) {
+      return `<h3 style="margin:8px 0 12px;color:#c62828;font-size:17px">${negrilla(escapar(b.replace(/^#{1,4}\s+/, '')))}</h3>`;
     }
     if (/^\[rojo\]\s*/i.test(b)) {
       return `<p style="margin:0 0 16px;color:#d32f2f;font-weight:700">${negrilla(escapar(b.replace(/^\[rojo\]\s*/i, ''))).split('\n').join('<br>')}</p>`;

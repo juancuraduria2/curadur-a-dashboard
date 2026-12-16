@@ -13,7 +13,7 @@ export const CONTACTOS = [
   { nombre: 'Diana Uribe', iniciales: 'DMUM', telefono: '3105434751', grupo: 'arquitectos' },
   { nombre: 'Maria Paula Montes', iniciales: 'MPMP', telefono: '3148633088', grupo: 'arquitectos' },
   { nombre: 'Camila Marulanda', iniciales: 'MCMF', telefono: '3176448974', grupo: 'arquitectos' },
-  { nombre: 'Laura Arandia', iniciales: 'LAA', telefono: '', grupo: 'arquitectos' },
+  { nombre: 'Laura Arandia', iniciales: 'LAA', telefono: '3186444561', grupo: 'arquitectos' },
   { nombre: 'Camilo Rodriguez', iniciales: 'CERA', telefono: '3217232834', grupo: 'ingenieros' },
   { nombre: 'Jorge Obed', iniciales: 'JOGL', telefono: '3147019208', grupo: 'ingenieros' },
   { nombre: 'Alejandra Calderon', iniciales: 'ACU', telefono: '3145381390', grupo: 'ingenieros' }

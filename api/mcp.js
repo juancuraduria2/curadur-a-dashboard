@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { REVISORES } from './_lib/revisores.js';
+import { REVISORES, CONTACTOS, resolverContactos } from './_lib/revisores.js';
 import { redisSet } from './_lib/informes.js';
 import { leerProyectos } from './_lib/excel.js';
 import { redis, leerJSON } from './_lib/redis.js';
@@ -308,7 +308,7 @@ const HERRAMIENTAS = [
   },
   {
     name: 'preparar_whatsapp',
-    description: 'Prepara el envío de un informe por WhatsApp. Publica el informe completo como página web privada (enlace difícil de adivinar, vence en 90 días) y devuelve, para cada destinatario, un enlace de WhatsApp con el mensaje ya escrito y el enlace al informe. El usuario toca el enlace y envía desde su propio WhatsApp. Antes de llamarla, muestra el informe al usuario y confirma los destinatarios y sus números. El contenido admite **negrilla**, títulos con ##, listas con "- " y tablas en formato | col | col |.',
+    description: 'Prepara el envío de un informe por WhatsApp. Publica el informe completo como página web privada (enlace difícil de adivinar, vence en 90 días) y devuelve, para cada destinatario, un enlace de WhatsApp con el mensaje ya escrito y el enlace al informe. El usuario toca el enlace y envía desde su propio WhatsApp. Los destinatarios se pueden dar por nombre o grupo sin teléfono: "papá"/"curador", iniciales (LAA, DMUM…), nombre ("Diana"), "arquitectos", "ingenieros", "técnicos" o "todos"; los números salen del directorio guardado (herramienta contactos). Antes de llamarla, muestra el informe al usuario y confirma a quién va. El contenido admite **negrilla**, títulos con ##, listas con "- " y tablas en formato | col | col |.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -317,7 +317,7 @@ const HERRAMIENTAS = [
         mensaje: { type: 'string', description: 'Texto corto del WhatsApp (sin el enlace; se agrega solo)' },
         destinatarios: {
           type: 'array',
-          items: { type: 'object', properties: { nombre: { type: 'string' }, telefono: { type: 'string', description: 'Celular colombiano de 10 dígitos o con indicativo' } }, required: ['telefono'] }
+          items: { type: 'object', properties: { nombre: { type: 'string', description: 'Nombre, iniciales o grupo (papá, arquitectos, ingenieros, técnicos, todos)' }, telefono: { type: 'string', description: 'Opcional si la persona está en el directorio. Celular de 10 dígitos o con indicativo' } } }
         }
       },
       required: ['titulo', 'contenido', 'destinatarios']
@@ -326,15 +326,31 @@ const HERRAMIENTAS = [
       const id = crypto.randomBytes(12).toString('base64url');
       await redisSet(id, { titulo: String(a.titulo).slice(0, 200), contenido: String(a.contenido).slice(0, 100000), creado: new Date().toISOString() });
       const url = `https://curadur-a-dashboard.vercel.app/informe/${id}`;
-      const enlaces = (a.destinatarios || []).map(d => {
+      const lista = [], sinNumero = [];
+      for (const d of a.destinatarios || []) {
+        if (d.telefono) { lista.push(d); continue; }
+        const encontrados = resolverContactos(d.nombre);
+        if (!encontrados.length) { sinNumero.push(`${d.nombre} (no está en el directorio)`); continue; }
+        for (const c of encontrados) {
+          if (!c.telefono) sinNumero.push(`${c.nombre} (sin celular guardado)`);
+          else if (!lista.some(x => x.nombre === c.nombre)) lista.push({ nombre: c.nombre, telefono: c.telefono });
+        }
+      }
+      const enlaces = lista.map(d => {
         let tel = String(d.telefono || '').replace(/\D/g, '');
         if (tel.length === 10) tel = `57${tel}`;
         const saludo = d.nombre ? `Hola ${String(d.nombre).split(' ')[0]}, ` : '';
         const texto = `${saludo}${a.mensaje || `te comparto el informe: ${a.titulo}.`}\n\n${url}`;
         return { nombre: d.nombre || '', telefono: tel, valido: tel.length >= 11, whatsapp: `https://wa.me/${tel}?text=${encodeURIComponent(texto)}` };
       });
-      return { informe: url, enlaces, instruccion: 'Muestra al usuario cada enlace de WhatsApp como enlace para tocar, con el nombre del destinatario.' };
+      return { informe: url, enlaces, sinNumero, instruccion: 'Muestra al usuario cada enlace de WhatsApp como enlace para tocar, con el nombre del destinatario.' };
     }
+  },
+  {
+    name: 'contactos',
+    description: 'Directorio para enviar informes por WhatsApp: el curador (papá de Juan) y los arquitectos e ingenieros revisores, con iniciales y celular.',
+    inputSchema: { type: 'object', properties: {} },
+    async run() { return { contactos: CONTACTOS.map(({ claves, ...c }) => c) }; }
   },
   {
     name: 'actividad_administrativa',

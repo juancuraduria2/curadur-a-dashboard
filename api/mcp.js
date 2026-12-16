@@ -320,11 +320,6 @@ export default async function handler(req, res) {
 
   if (!tokenValido(req.query?.token)) return res.status(401).json({ error: 'No autorizado' });
 
-  if (req.method === 'GET' && req.query?.probar) { // PRUEBA TEMPORAL
-    const h = HERRAMIENTAS.find(x => x.name === req.query.probar);
-    try { const r = await h.run(req.query.radicado ? { radicado: req.query.radicado } : {}); return res.status(200).send(JSON.stringify(r).slice(0, 3000)); }
-    catch (e) { return res.status(200).send(`Error: ${e.stack}`); }
-  }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST (MCP Streamable HTTP)' });

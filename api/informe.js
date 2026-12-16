@@ -12,6 +12,7 @@ export default async function handler(req, res) {
   const fecha = new Date(inf.creado).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', year: 'numeric' });
   const html = textoACorreo(`## ${inf.titulo}\n\n${inf.contenido}`, { boton: false, responder: false })
     .replace('<html>', `<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapar(inf.titulo)}</title></head>`)
+    .replace('<table width="600"', '<table width="100%"')
     .replace('Curaduría Urbana N.° 2 de Pereira', `Curaduría Urbana N.° 2 de Pereira · Informe del ${fecha}`);
   return res.status(200).send(html);
 }

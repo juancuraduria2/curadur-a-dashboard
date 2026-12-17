@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { REVISORES, CONTACTOS, resolverContactos } from './_lib/revisores.js';
 import { redisSet } from './_lib/informes.js';
+import { lineaDeTiempo, leerBitacora } from './_lib/historial.js';
 import { leerProyectos } from './_lib/excel.js';
 import { redis, leerJSON } from './_lib/redis.js';
 import { hoyBogota, habilesEntre, fechaExcel } from './_lib/fechas.js';
@@ -168,6 +169,26 @@ const HERRAMIENTAS = [
         valla: vallas[clave] || null,
         correosEnviados: Object.fromEntries(Object.entries(correos).filter(([k]) => k.startsWith(`${clave}|`))),
         documentosSubidosPorCliente: notif.filter(n => normalizarRadicado(n.radicado) === clave)
+      };
+    }
+  },
+  {
+    name: 'historial_proyecto',
+    description: 'Historial completo de un radicado: línea de tiempo con todas las fechas del trámite (radicación, LDF, cada revisión con su responsable, acta, respuesta, pagos, licencia) y el texto completo de la bitácora del proyecto en SharePoint, donde los profesionales anotan cada revisión y sus observaciones.',
+    inputSchema: { type: 'object', properties: { radicado: { type: 'string', description: 'Número de radicado, p. ej. 260383' } }, required: ['radicado'] },
+    async run(a = {}) {
+      const rad = normalizarRadicado(a.radicado);
+      const { proyectos } = await leerProyectos({ incluirPrivados: true });
+      const p = proyectos.find(x => normalizarRadicado(x.radicado) === rad) || proyectos.find(x => normalizarRadicado(x.radicado).endsWith(rad));
+      let bitacora = null, errorBitacora;
+      try { bitacora = await leerBitacora(p ? p.radicado : rad, { conHtml: false }); } catch (e) { errorBitacora = e.message; }
+      return {
+        radicado: p ? String(p.radicado).trim() : a.radicado,
+        estado: p ? (ETIQUETAS_ESTADO[estadoDe(p)] || estadoDe(p)) : null,
+        lineaDeTiempo: p ? lineaDeTiempo(p) : [],
+        bitacora: bitacora ? { ...bitacora, texto: String(bitacora.texto).slice(0, 60000) } : null,
+        ...(errorBitacora ? { errorBitacora } : {}),
+        ...(!p ? { nota: 'El radicado no está en el Excel Seguimiento Proyectos (filas actuales); se buscó solo la bitácora.' } : {})
       };
     }
   },
@@ -436,6 +457,11 @@ export default async function handler(req, res) {
 
   if (!tokenValido(req.query?.token)) return res.status(401).json({ error: 'No autorizado' });
 
+  if (req.method === 'GET' && req.query?.probar) { // PRUEBA TEMPORAL
+    const h = HERRAMIENTAS.find(x => x.name === req.query.probar);
+    try { const r = await h.run(req.query.args ? JSON.parse(req.query.args) : {}); return res.status(200).send(JSON.stringify(r).slice(0, 5000)); }
+    catch (e) { return res.status(200).send(`Error: ${e.stack}`); }
+  }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST (MCP Streamable HTTP)' });

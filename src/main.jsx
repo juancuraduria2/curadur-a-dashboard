@@ -6,6 +6,7 @@ import Finanzas, { puedeVerFinanzas } from './Finanzas.jsx';
 import InformeEquipo, { puedeVerInformeEquipo } from './InformeEquipo.jsx';
 import Administrativo, { puedeVerAdministrativo } from './Administrativo.jsx';
 import Portal from './Portal.jsx';
+import Historial from './Historial.jsx';
 
 // ============================================
 // CONFIGURACIÓN
@@ -381,6 +382,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 .proyecto-tecnico-info { flex: 1; }
 .proyecto-tecnico-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
 .proyecto-tecnico-radicado { font-size: 18px; font-weight: 700; color: #f9a825; }
+.btn-radicado { background: none; border: none; padding: 0; font: inherit; font-weight: 700; color: #c62828; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.btn-radicado:hover { color: #8e0000; }
 .estado-badge { padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .proyecto-info-row { display: flex; gap: 20px; margin-top: 10px; flex-wrap: wrap; }
 .info-item { font-size: 13px; color: #666; }
@@ -1060,6 +1063,7 @@ function App() {
     return () => clearInterval(t);
   }, [token, usuarioActual, vista]);
   const [busqueda, setBusqueda] = useState('');
+  const [historialRad, setHistorialRad] = useState(null);
   const [modoTV, setModoTV] = useState(false);
   const [horaTV, setHoraTV] = useState(new Date());
   const [tecnicoActivo, setTecnicoActivo] = useState(null);
@@ -2107,7 +2111,7 @@ function App() {
                     const info = ESTADOS_FLUJO[estado];
                     return (
                       <tr key={p.radicado}>
-                        <td><strong>{p.radicado}</strong></td>
+                        <td><button className="btn-radicado" title="Ver historial y bitácora" onClick={()=>setHistorialRad(String(p.radicado))}>{p.radicado}</button></td>
                         <td>{p.fechaRadicacion}</td>
                         <td><span className="estado-badge" style={{background: info?.bg, color: info?.color}}>{info?.icon} {info?.label}</span></td>
                         <td>{p.nombreArquitecto||'-'}</td>
@@ -2223,6 +2227,12 @@ function App() {
             <div className="search-box">
               <input type="text" className="search-input" placeholder="Buscar por radicado, técnico, estado..." value={busqueda} onChange={(e)=>setBusqueda(e.target.value)} />
             </div>
+            <div style={{fontSize:13,color:'#777',margin:'-6px 0 10px'}}>
+              Toque un radicado para ver su historial y la bitácora.
+              {/^\s*(OA-?)?\d{5,7}\s*$/i.test(busqueda) && proyectosFiltrados.length === 0 && (
+                <button className="btn-radicado" style={{marginLeft:8}} onClick={()=>setHistorialRad(busqueda.trim())}>Ver historial del radicado {busqueda.trim()}</button>
+              )}
+            </div>
             <div className="table">
               <table>
                 <thead><tr><th>⭐</th><th>Radicado</th><th>Fecha</th><th>Estado</th><th>Arquitecto</th><th>Ingeniero</th><th>Máx. Legal</th></tr></thead>
@@ -2233,7 +2243,7 @@ function App() {
                     return (
                       <tr key={p.radicado}>
                         <td><button className="btn-star" onClick={()=>toggleEstrategico(p.radicado)}><Star size={20} fill={p.estrategico?'#ffc107':'none'} color={p.estrategico?'#ffc107':'#ccc'} /></button></td>
-                        <td><strong>{p.radicado}</strong></td>
+                        <td><button className="btn-radicado" title="Ver historial y bitácora" onClick={()=>setHistorialRad(String(p.radicado))}>{p.radicado}</button></td>
                         <td>{p.fechaRadicacion}</td>
                         <td><span className="estado-badge" style={{background: info?.bg, color: info?.color}}>{info?.icon} {info?.label}</span></td>
                         <td>{p.nombreArquitecto||'-'}</td>
@@ -2606,7 +2616,7 @@ function App() {
                     {proyectosPendientes.map(p => (
                       <tr key={p.radicado}>
                         <td>{p.estrategico && <Star size={16} fill="#f9a825" color="#f9a825" />}</td>
-                        <td><strong>{p.radicado}</strong></td>
+                        <td><button className="btn-radicado" title="Ver historial y bitácora" onClick={()=>setHistorialRad(String(p.radicado))}>{p.radicado}</button></td>
                         <td>{p.fechaRadicacion}</td>
                         <td>{p.nombreArquitecto || '-'}</td>
                         <td>{p.nombreIngeniero || '-'}</td>
@@ -2664,7 +2674,7 @@ function App() {
                       return (
                         <tr key={p.radicado}>
                           <td>{p.estrategico && <Star size={16} fill="#f9a825" color="#f9a825" />}</td>
-                          <td><strong>{p.radicado}</strong></td>
+                          <td><button className="btn-radicado" title="Ver historial y bitácora" onClick={()=>setHistorialRad(String(p.radicado))}>{p.radicado}</button></td>
                           <td>{p.fechaRadicacion}</td>
                           <td>{p.nombreArquitecto || '-'}</td>
                           <td>{p.nombreIngeniero || '-'}</td>
@@ -2700,6 +2710,8 @@ function App() {
             onSesionExpirada={cerrarSesion}
           />
         )}
+
+        {historialRad && <Historial radicado={historialRad} token={token} onClose={() => setHistorialRad(null)} />}
 
         {vistaEfectiva === 'finanzas' && puedeVerFinanzas(usuarioActual) && (
           <Finanzas

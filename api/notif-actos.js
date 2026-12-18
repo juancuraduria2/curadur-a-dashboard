@@ -7,6 +7,8 @@ import { hoyBogota } from './_lib/fechas.js';
 import { leerConfig, normalizarRadicado, notificacionDe, aSerialExcel } from './_lib/tramite.js';
 import { descargarArchivo } from './_lib/bitacora.js';
 import { descargarResolucion, codigoDe } from './_lib/resoluciones.js';
+import { leerBitacora } from './_lib/historial.js';
+import { datosResolucion } from './_lib/datos-resolucion.js';
 
 // ============================================
 // NOTIFICACIÓN DE LICENCIAS Y RESOLUCIONES — citación y aviso por correo
@@ -80,7 +82,19 @@ export default async function handler(req, res) {
 
     if (req.method === 'GET') {
       const rad = normalizarRadicado(req.query.radicado);
-      return res.status(200).json({ success: true, registro: await leer(rad) });
+      const registro = await leer(rad);
+      // Número y título de la resolución desde la bitácora, para no copiarlos a mano
+      let sugerencia = null;
+      if (!registro.numero || !registro.titulo) {
+        try {
+          const [excel, config] = await Promise.all([leerProyectos({ incluirPrivados: true }), leerConfig()]);
+          const p = excel.proyectos.find(x => normalizarRadicado(x.radicado) === rad);
+          const n = p ? notificacionDe(p, config) : null;
+          const bit = await leerBitacora(p ? p.radicado : rad, { conHtml: false });
+          if (bit) sugerencia = { ...datosResolucion(bit.texto, { tipo: n?.tipo?.clave || 'licencia', fechaActo: n?.fechaActo }), bitacora: bit.nombre };
+        } catch (e) { console.error('notif-actos bitácora', rad, e.message); }
+      }
+      return res.status(200).json({ success: true, registro, sugerencia });
     }
     if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Método no permitido' });
     if (req.query?.carga) return await recibirParte(req, res);

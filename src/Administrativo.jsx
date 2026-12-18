@@ -1190,13 +1190,16 @@ function NotifCorreoModal({ p, tipo, api, token, onEnviado, onCerrar }) {
   const [ocupado, setOcupado] = useState('');
   const [error, setError] = useState('');
   const [listo, setListo] = useState(null);
+  const [deBitacora, setDeBitacora] = useState('');
 
   useEffect(() => {
     api(`/api/notif-actos?radicado=${encodeURIComponent(p.radicado)}`).then(r => {
-      const g = r.registro || {};
-      const tit = g.titulo || (p.notificacion?.tipo?.clave === 'desistimiento' ? 'Por el cual se dispone archivo por desistimiento' : '');
-      setReg(g); setNumero(g.numero || ''); setTitulo(tit);
-      setTexto(textoNotif(tipo, p, { ...g, titulo: tit }));
+      const g = r.registro || {}, sug = r.sugerencia || {};
+      const num = g.numero || sug.numero || '';
+      const tit = g.titulo || sug.titulo || (p.notificacion?.tipo?.clave === 'desistimiento' ? 'Por el cual se dispone archivo por desistimiento' : '');
+      setReg(g); setNumero(num); setTitulo(tit);
+      setDeBitacora(!g.numero && (sug.numero || sug.titulo) ? sug.bitacora || 'la bitácora' : '');
+      setTexto(textoNotif(tipo, p, { ...g, numero: num, titulo: tit }));
     }).catch(e => setError(e.message));
   }, []);
 
@@ -1267,6 +1270,8 @@ function NotifCorreoModal({ p, tipo, api, token, onEnviado, onCerrar }) {
                   <input value={titulo} onChange={e => setTitulo(e.target.value)} onBlur={guardarDatos} placeholder="LICENCIA URBANÍSTICA DE CONSTRUCCIÓN Modalidad OBRA NUEVA" />
                 </label>
               </div>
+              {deBitacora && <div className="adm-mini" style={{ color: '#2e7d32' }}>Número y título tomados de {deBitacora}. Revíselos antes de enviar.</div>}
+              {!numero && !deBitacora && <div className="adm-mini" style={{ color: '#f57c00' }}>No encontré el número en la bitácora; escríbalo a mano.</div>}
               <div style={{ fontSize: 13, margin: '6px 0' }}>
                 {reg.resolucion
                   ? <>📎 <a href={reg.resolucion.url} target="_blank" rel="noreferrer">{reg.resolucion.nombre}</a> <span className="adm-mini">({(reg.resolucion.tamano / 1048576).toFixed(1)} MB{tipo === 'aviso' ? ' · va adjunta al aviso' : ''})</span></>

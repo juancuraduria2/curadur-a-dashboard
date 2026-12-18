@@ -1,12 +1,13 @@
 import { verificarToken, puedeAdministrativo } from './_lib/auth.js';
-import { leerProyectos } from './_lib/excel.js';
+import { leerProyectos, escribirFecha } from './_lib/excel.js';
 import { redis, guardarJSON, leerJSON } from './_lib/redis.js';
 import { hoyBogota, habilesEntre } from './_lib/fechas.js';
 import {
   CATALOGO_DOCUMENTOS, PLANTILLAS, CLAVE_CONFIG, CLAVE_DOCS_INDICE, CONFIG_POR_DEFECTO,
   claveDocs, columnasDisponiblesDe, leerConfig, leerDocumentos,
   normalizarRadicado, resumenProyecto, ESTADOS_FINALES, estadoDe,
-  CLAVE_DESIST, ESTADOS_DESIST, claveDesist, leerDesistimientos
+  CLAVE_DESIST, ESTADOS_DESIST, claveDesist, leerDesistimientos,
+  notificacionDe, aSerialExcel
 } from './_lib/tramite.js';
 import { fechaExcel } from './_lib/fechas.js';
 import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
@@ -104,6 +105,9 @@ function limpiarConfig(c = {}) {
       noHabiles: listaFechas(c.diasEspeciales?.noHabiles)
     },
     avisosEtapa: c.avisosEtapa === undefined ? d.avisosEtapa : Boolean(c.avisosEtapa),
+    diasCitacion: entero(c.diasCitacion, 1, 30, d.diasCitacion),
+    diasPresentarse: entero(c.diasPresentarse, 1, 30, d.diasPresentarse),
+    notifDesde: /^\d{4}-\d{2}-\d{2}$/.test(c.notifDesde || '') ? c.notifDesde : d.notifDesde,
     envioActivo: Boolean(c.envioActivo),
     copiaA: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(copia) ? copia : ''
   };
@@ -151,6 +155,7 @@ export default async (req, res) => {
       // Proyectos activos + finalizados radicados en el último año (para el histórico de LDF)
       const relevantes = excel.proyectos.filter(p => {
         if (!ESTADOS_FINALES.includes(estadoDe(p))) return true;
+        if (notificacionDe(p, config, hoy)) return true; // en trámite de notificación
         const rad = fechaExcel(p.fechaRadicacion);
         return rad && habilesEntre(rad, hoy) <= 260;
       });
@@ -344,6 +349,26 @@ export default async (req, res) => {
         if (body.guardar) await redis(['HSET', CLAVE_VALLAS, radicado, JSON.stringify(campos)]);
         const pdf = await generarValla(campos);
         return res.status(200).json({ success: true, campos, nombre: nombreValla(campos.radicado || radicado), base64: pdf.toString('base64') });
+      }
+
+      // Registrar una fecha de la notificación del acto: se escribe directo en el Excel
+      if (body.accion === 'notificacion') {
+        const CAMPOS_NOTIF = ['notifPersonalEnvio', 'notifPersonalRecibido', 'notifAvisoEnvio', 'notifAvisoRecibido'];
+        if (!CAMPOS_NOTIF.includes(body.campo)) return res.status(400).json({ success: false, error: 'Campo inválido' });
+        const fecha = String(body.fecha || '');
+        if (fecha && !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return res.status(400).json({ success: false, error: 'Fecha inválida' });
+        const hoy = hoyBogota();
+        if (fecha && fecha > hoy) return res.status(400).json({ success: false, error: 'La fecha no puede ser futura' });
+        const radicado = normalizarRadicado(body.radicado);
+        const [excel, config] = await Promise.all([leerProyectos({ incluirPrivados: true }), leerConfig()]);
+        const p = excel.proyectos.find(x => normalizarRadicado(x.radicado) === radicado);
+        if (!p) return res.status(404).json({ success: false, error: 'No encontré el radicado en el Excel' });
+        const columna = excel.columnas[body.campo];
+        await escribirFecha(columna, p._fila, fecha);
+        p[body.campo] = fecha ? aSerialExcel(fecha) : '';
+        await redis(['LPUSH', 'adm:notif:log', JSON.stringify({ fecha: new Date().toISOString(), radicado, campo: body.campo, valor: fecha, por: auth.usuario.username })]);
+        await redis(['LTRIM', 'adm:notif:log', 0, 999]);
+        return res.status(200).json({ success: true, celda: `${columna}${p._fila}`, notificacion: notificacionDe(p, config, hoy) });
       }
 
       if (body.accion === 'notificacionesVistas') {

@@ -54,7 +54,15 @@ export const CAMPOS = {
 
   // Licencia: fecha REAL de expedición.
   // Se excluye BE ("FECHA LIMITE EXPEDICION LICENCIA"), que es la fecha límite, no la real.
-  fechaLicencia:          { incluye: ['LICENCIA', 'EXPEDICION'], excluye: ['LIMITE', 'FINALIZACION'], fallback: 63 } // BL (por confirmar)
+  fechaLicencia:          { incluye: ['LICENCIA', 'EXPEDICION'], excluye: ['LIMITE', 'FINALIZACION', 'NOTIFICACION'], fallback: 63 }, // BL
+
+  // Notificación del acto administrativo (licencia o resolución). Las llena quien notifica.
+  notifPersonalEnvio:     { incluye: ['NOTIFICACION PERSONAL', 'ENVIO'], fallback: 64 },     // BM: envío de la citación
+  notifPersonalRecibido:  { incluye: ['NOTIFICACION PERSONAL', 'RECIBIDO'], fallback: 65 },  // BN: se notificó personalmente
+  notifPersonalLimite:    { incluye: ['NOTIFICACION PERSONAL', 'LIMITE'], fallback: 66 },    // BO: (lo calcula la plataforma)
+  notifAvisoEnvio:        { incluye: ['NOTIFICACION POR AVISO', 'ENVIO'], fallback: 67 },    // BP: envío del aviso
+  notifAvisoRecibido:     { incluye: ['NOTIFICACION POR AVISO', 'RECIBIDO'], fallback: 68 }, // BQ: entrega del aviso (constancia)
+  notifAvisoLimite:       { incluye: ['NOTIFICACION POR AVISO', 'LIMITE'], fallback: 69 }    // BR: (lo calcula la plataforma)
 };
 
 // ============================================
@@ -252,8 +260,8 @@ export async function leerProyectos({ incluirPrivados = false } = {}) {
   const rows = rangeData.values || [];
 
   const proyectos = [];
-  for (const row of rows) {
-    const p = {};
+  for (const [n, row] of rows.entries()) {
+    const p = { _fila: FILA_INICIO + n };
     for (const campo of Object.keys(definiciones)) {
       const i = mapa[campo];
       const v = i >= 0 ? row[i] : '';
@@ -272,3 +280,19 @@ export async function leerProyectos({ incluirPrivados = false } = {}) {
     encabezados: incluirPrivados ? encabezados : undefined
   };
 }
+
+// Escribe una fecha (o la borra) en una celda de la hoja de seguimiento.
+// fechaIso: 'AAAA-MM-DD' o '' para dejarla vacía. Se guarda como fecha de Excel (dd/mm/aaaa).
+export async function escribirFecha(columna, fila, fechaIso) {
+  if (!/^[A-Z]{1,3}$/.test(columna) || !(fila >= FILA_INICIO && fila <= FILA_FIN)) throw new Error('Celda inválida');
+  const token = await tokenGraph();
+  const url = `https://graph.microsoft.com/v1.0/sites/${await sitioId()}/drive/items/${FILE_ID}/workbook/worksheets('${HOJA}')/range(address='${columna}${fila}')`;
+  const valor = fechaIso ? Date.UTC(+fechaIso.slice(0, 4), +fechaIso.slice(5, 7) - 1, +fechaIso.slice(8, 10)) / 86400000 + 25569 : '';
+  const cuerpo = fechaIso ? { values: [[valor]], numberFormat: [['dd/mm/yyyy']] } : { values: [['']] };
+  const r = await fetch(url, { method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+  if (!r.ok) {
+    const e = await r.json().catch(() => ({}));
+    throw new Error(`No se pudo escribir en el Excel (${r.status}${e.error?.message ? ': ' + e.error.message : ''})`);
+  }
+}
+

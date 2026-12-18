@@ -31,6 +31,10 @@ export const CONFIG_POR_DEFECTO = {
     habiles: [],
     noHabiles: []
   },
+  // Notificación del acto administrativo (licencia o resolución)
+  diasCitacion: 5,           // días hábiles que tiene la Curaduría para enviar la citación, desde la expedición
+  diasPresentarse: 5,        // días hábiles que tiene el interesado para notificarse personalmente, desde el envío de la citación
+  notifDesde: '2026-12-01',  // solo se controlan los actos expedidos desde esta fecha
   envioActivo: false,        // false = modo prueba: se registra lo que se enviaría pero no sale ningún correo
   copiaA: ''                 // correo interno que recibe copia oculta de cada recordatorio
 };
@@ -479,8 +483,57 @@ export function resumenProyecto(p, { config, columnasDisponibles, documentos, ho
     checklist,
     documentosFaltantes: checklist.faltan,
     documentosActualizado: docs.actualizado || null,
-    documentosActualizadoPor: docs.actualizadoPor || null
+    documentosActualizadoPor: docs.actualizadoPor || null,
+    notificacion: notificacionDe(p, config, hoy)
   };
+}
+
+// ---------- Notificación del acto administrativo ----------
+// 1. Expedición (columna BL): la Curaduría tiene 5 días hábiles para enviar la citación.
+// 2. Citación enviada (BM): el interesado tiene 5 días hábiles para notificarse personalmente.
+//    Si se presenta (BN) termina el proceso.
+// 3. Si no se presenta: queda pendiente de notificación por aviso. Se registra el envío
+//    del aviso (BP) y su entrega según la constancia (BQ). La notificación por aviso se
+//    entiende surtida al finalizar el día siguiente al de la entrega (CPACA, art. 69).
+// Los términos se calculan aquí, en días hábiles (las columnas BO y BR del Excel no se usan).
+
+export const ESTADOS_NOTIF = {
+  PENDIENTE_CITACION: 'Pendiente de citación',
+  PENDIENTE_PERSONAL: 'Pendiente de notificación personal',
+  PENDIENTE_AVISO: 'Pendiente de notificación por aviso',
+  AVISO_ENVIADO: 'Aviso enviado · falta constancia de entrega',
+  NOTIFICADO_PERSONAL: 'Notificado personalmente',
+  NOTIFICADO_AVISO: 'Notificado por aviso'
+};
+
+export function tipoActo(p) {
+  const e = estadoDe(p);
+  if (e === 'DESISTIDO') return { clave: 'desistimiento', nombre: 'Resolución de desistimiento' };
+  if (e === 'NEGADO') return { clave: 'negacion', nombre: 'Resolución que niega la solicitud' };
+  return { clave: 'licencia', nombre: 'Resolución de otorgamiento de licencia' };
+}
+
+export function notificacionDe(p, config = CONFIG_POR_DEFECTO, hoy = hoyBogota()) {
+  const acto = fechaExcel(p.fechaLicencia);
+  if (!acto || acto < (config.notifDesde || '0000')) return null;
+  const citacion = fechaExcel(p.notifPersonalEnvio);
+  const personal = fechaExcel(p.notifPersonalRecibido);
+  const avisoEnvio = fechaExcel(p.notifAvisoEnvio);
+  const avisoEntrega = fechaExcel(p.notifAvisoRecibido);
+  const limiteCitacion = sumarHabiles(acto, config.diasCitacion || 5);
+  const limitePresentarse = citacion ? sumarHabiles(citacion, config.diasPresentarse || 5) : null;
+  const base = { tipo: tipoActo(p), fechaActo: acto, citacion, limiteCitacion, limitePresentarse, personal, avisoEnvio, avisoEntrega };
+  const con = (estado, extra = {}) => ({ ...base, estado, estadoLabel: ESTADOS_NOTIF[estado], ...extra,
+    diasRestantes: extra.limite ? habilesEntre(hoy, extra.limite) : null });
+
+  if (personal) return con('NOTIFICADO_PERSONAL', { fechaNotificacion: personal, terminado: true });
+  if (avisoEntrega) return con('NOTIFICADO_AVISO', { fechaNotificacion: sumarHabiles(avisoEntrega, 1), terminado: true });
+  if (avisoEnvio) return con('AVISO_ENVIADO', { desde: avisoEnvio });
+  if (citacion) {
+    if (hoy <= limitePresentarse) return con('PENDIENTE_PERSONAL', { limite: limitePresentarse, desde: citacion });
+    return con('PENDIENTE_AVISO', { desde: limitePresentarse, diasEsperando: habilesEntre(limitePresentarse, hoy) });
+  }
+  return con('PENDIENTE_CITACION', { limite: limiteCitacion, desde: acto });
 }
 
 // ---------- Posibles desistimientos ----------

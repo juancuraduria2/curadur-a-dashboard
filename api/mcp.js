@@ -7,7 +7,7 @@ import { redis, leerJSON } from './_lib/redis.js';
 import { hoyBogota, habilesEntre, fechaExcel } from './_lib/fechas.js';
 import {
   leerConfig, leerDocumentos, leerDesistimientos, columnasDisponiblesDe, resumenProyecto,
-  normalizarRadicado, estadoDe, ETIQUETAS_ESTADO, ESTADOS_FINALES, maximaLegal
+  normalizarRadicado, estadoDe, ETIQUETAS_ESTADO, ESTADOS_FINALES, maximaLegal, notificacionDe
 } from './_lib/tramite.js';
 
 // ============================================
@@ -190,6 +190,20 @@ const HERRAMIENTAS = [
         ...(errorBitacora ? { errorBitacora } : {}),
         ...(!p ? { nota: 'El radicado no está en el Excel Seguimiento Proyectos (filas actuales); se buscó solo la bitácora.' } : {})
       };
+    }
+  },
+  {
+    name: 'notificaciones_actos',
+    description: 'Estado de la notificación de licencias y resoluciones (desistimiento, negación) expedidas: pendientes de citación (5 días hábiles desde la expedición), esperando notificación personal (5 días desde la citación), pendientes de notificación por aviso, avisos sin constancia de entrega y notificados.',
+    inputSchema: { type: 'object', properties: { incluirNotificados: { type: 'boolean', description: 'Incluir los ya notificados (por defecto no)' } } },
+    async run(a = {}) {
+      const ctx = await cargar();
+      const lista = ctx.excel.proyectos.map(p => ({ p, n: notificacionDe(p, ctx.config, ctx.hoy) }))
+        .filter(x => x.n && (a.incluirNotificados || !x.n.terminado))
+        .map(({ p, n }) => ({ radicado: String(p.radicado).trim(), solicitante: String(p.solicitante || '').trim(), telefono: String(p.telefono || '').trim(), correo: String(p.correo || '').trim(), ...n }));
+      const conteo = {};
+      for (const x of lista) conteo[x.estadoLabel] = (conteo[x.estadoLabel] || 0) + 1;
+      return { hoy: ctx.hoy, desde: ctx.config.notifDesde, conteo, expedientes: lista };
     }
   },
   {

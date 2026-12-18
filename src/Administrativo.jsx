@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Clock, AlertTriangle, FileText, Bell, Settings, RefreshCw, Save, Plus, Trash2, CheckCircle, Mail, MessageCircle, Link2, Send, Search, ClipboardList } from 'lucide-react';
+import { Clock, AlertTriangle, FileText, Bell, Settings, RefreshCw, Save, Plus, Trash2, CheckCircle, Mail, MessageCircle, Link2, Send, Search, ClipboardList, Stamp } from 'lucide-react';
 
 // ============================================
 // MÓDULO ADMINISTRATIVO
@@ -167,13 +167,14 @@ const AREAS = {
   resumen: { nombre: 'Resumen', icono: ClipboardList },
   ldf: { nombre: 'Legal y debida forma', responsable: 'Johana', icono: FileText },
   actas: { nombre: 'Actas y pagos', responsable: 'Valentina', icono: Clock },
+  notificaciones: { nombre: 'Notificaciones', icono: Stamp },
   recordatorios: { nombre: 'Recordatorios', icono: Bell }
 };
 
 const PESTANAS_POR_ROL = {
-  admin: ['resumen', 'ldf', 'actas', 'recordatorios'],
-  legal: ['ldf', 'actas'],   // Johana: mismo acceso que Valentina, empieza en su área
-  control: ['actas', 'ldf']
+  admin: ['resumen', 'ldf', 'actas', 'notificaciones', 'recordatorios'],
+  legal: ['ldf', 'actas', 'notificaciones'],   // Johana: mismo acceso que Valentina, empieza en su área
+  control: ['actas', 'notificaciones', 'ldf']
 };
 
 export default function Administrativo({ token, usuario, onSesionExpirada }) {
@@ -274,6 +275,8 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
       {tab === 'resumen' && <Resumen datos={datos} irA={setTab} />}
       {tab === 'ldf' && <Ldf {...comunes} onGuardado={actualizarDocs} radicadoInicial={radicadoInicial} />}
       {tab === 'actas' && <ActasPagos {...comunes} />}
+      {tab === 'notificaciones' && <NotificacionActos datos={datos} api={api}
+        onActualizado={(rad, notificacion) => setDatos(d => ({ ...d, proyectos: d.proyectos.map(p => p.radicado === rad ? { ...p, notificacion } : p) }))} />}
       {tab === 'recordatorios' && <Recordatorios datos={datos} api={api} usuario={usuario} onConfig={(config) => setDatos(d => ({ ...d, config }))} />}
     </div>
   );
@@ -1048,6 +1051,155 @@ function ActasPagos({ datos, api, usuario, onDesist, onCorreo, onPlantilla }) {
       </div>
 
       <Desistimientos datos={datos} api={api} onDesist={onDesist} tipos={['acta', 'pagos']} />
+    </>
+  );
+}
+
+// ============================================
+// NOTIFICACIÓN DE LOS ACTOS ADMINISTRATIVOS
+// ============================================
+// Licencias y resoluciones (desistimiento, negación) desde su expedición (columna BL).
+// Quien notifica registra aquí cada fecha; se escribe directo en el Excel (BM, BN, BP, BQ)
+// y los términos se calculan en días hábiles.
+
+const PASOS_NOTIF = {
+  notifPersonalEnvio: 'Envío de la citación',
+  notifPersonalRecibido: 'Notificación personal (se presentó)',
+  notifAvisoEnvio: 'Envío del aviso',
+  notifAvisoRecibido: 'Entrega del aviso (según constancia)'
+};
+const CAMPO_FECHA_NOTIF = { notifPersonalEnvio: 'citacion', notifPersonalRecibido: 'personal', notifAvisoEnvio: 'avisoEnvio', notifAvisoRecibido: 'avisoEntrega' };
+
+const ESTADO_NOTIF_UI = {
+  PENDIENTE_CITACION: { color: 'orange', siguiente: ['notifPersonalEnvio'] },
+  PENDIENTE_PERSONAL: { color: 'blue', siguiente: ['notifPersonalRecibido'] },
+  PENDIENTE_AVISO: { color: 'red', siguiente: ['notifAvisoEnvio', 'notifPersonalRecibido'] },
+  AVISO_ENVIADO: { color: 'purple', siguiente: ['notifAvisoRecibido'] },
+  NOTIFICADO_PERSONAL: { color: 'green', siguiente: [] },
+  NOTIFICADO_AVISO: { color: 'green', siguiente: [] }
+};
+
+function RegistroFecha({ p, campo, api, onActualizado, valorInicial, compacto }) {
+  const [fecha, setFecha] = useState(valorInicial || '');
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState('');
+  const guardar = async (valor) => {
+    setGuardando(true); setError('');
+    try {
+      const r = await api('/api/administrativo', { method: 'POST', body: JSON.stringify({ accion: 'notificacion', radicado: p.radicado, campo, fecha: valor }) });
+      onActualizado(p.radicado, r.notificacion);
+    } catch (e) { setError(e.message); }
+    setGuardando(false);
+  };
+  return (
+    <div style={{ marginBottom: compacto ? 6 : 0 }}>
+      <div className="adm-mini" style={{ marginBottom: 2 }}>{PASOS_NOTIF[campo]}</div>
+      <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input type="date" value={fecha} max={new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' })}
+          onChange={e => setFecha(e.target.value)} style={{ padding: '4px 6px', border: '1px solid #ddd', borderRadius: 6, fontSize: 13 }} />
+        <button className="adm-icon-btn" disabled={!fecha || guardando || fecha === valorInicial} onClick={() => guardar(fecha)}>
+          <Save size={13} /> {guardando ? 'Guardando…' : 'Registrar'}
+        </button>
+        {valorInicial && (
+          <button className="adm-icon-btn" title="Borrar esta fecha del Excel" disabled={guardando}
+            onClick={() => { if (window.confirm(`¿Borrar la fecha de "${PASOS_NOTIF[campo]}" del radicado ${p.radicado}?`)) { setFecha(''); guardar(''); } }}>
+            <Trash2 size={13} />
+          </button>
+        )}
+      </div>
+      {error && <div style={{ color: '#c62828', fontSize: 12, marginTop: 2 }}>{error}</div>}
+    </div>
+  );
+}
+
+function NotificacionActos({ datos, api, onActualizado }) {
+  const { config } = datos;
+  const [filtro, setFiltro] = useState('tramite');
+  const [buscar, setBuscar] = useState('');
+  const [abierto, setAbierto] = useState(null);
+  const lista = datos.proyectos.filter(p => p.notificacion)
+    .sort((a, b) => String(a.notificacion.limite || a.notificacion.desde || '9').localeCompare(String(b.notificacion.limite || b.notificacion.desde || '9')));
+  const de = (e) => lista.filter(p => p.notificacion.estado === e);
+  const alertas = lista.filter(p => p.notificacion.diasRestantes !== null && p.notificacion.diasRestantes <= 1);
+  const notificados = lista.filter(p => p.notificacion.terminado);
+  const filas = lista.filter(p => {
+    const n = p.notificacion;
+    if (filtro === 'tramite' && n.terminado) return false;
+    if (filtro === 'alertas' && !(n.diasRestantes !== null && n.diasRestantes <= 1)) return false;
+    if (!['tramite', 'alertas', 'todos', 'NOTIFICADO'].includes(filtro) && n.estado !== filtro) return false;
+    if (filtro === 'NOTIFICADO' && !n.terminado) return false;
+    if (buscar.trim() && !`${p.radicado} ${p.solicitante}`.toLowerCase().includes(buscar.trim().toLowerCase())) return false;
+    return true;
+  });
+
+  return (
+    <>
+      <EncabezadoArea area="notificaciones"
+        descripcion={`Desde la expedición, la Curaduría tiene ${config.diasCitacion || 5} días hábiles para enviar la citación; el interesado tiene ${config.diasPresentarse || 5} días hábiles desde el envío para notificarse personalmente. Si no se presenta, se notifica por aviso. Actos expedidos desde el ${corta(config.notifDesde)}.`}
+        kpis={[
+          { label: 'Pendientes de citación', valor: de('PENDIENTE_CITACION').length, tono: de('PENDIENTE_CITACION').length ? 'naranja' : '', onClick: () => setFiltro('PENDIENTE_CITACION') },
+          { label: 'Esperando notificación personal', valor: de('PENDIENTE_PERSONAL').length, onClick: () => setFiltro('PENDIENTE_PERSONAL') },
+          { label: 'Pendientes de aviso', valor: de('PENDIENTE_AVISO').length, tono: de('PENDIENTE_AVISO').length ? 'rojo' : '', onClick: () => setFiltro('PENDIENTE_AVISO') },
+          { label: 'Aviso sin constancia', valor: de('AVISO_ENVIADO').length, tono: 'morado', onClick: () => setFiltro('AVISO_ENVIADO') },
+          { label: 'Vencen hoy o mañana', valor: alertas.length, tono: alertas.length ? 'rojo' : '', onClick: () => setFiltro('alertas') },
+          { label: 'Notificados', valor: notificados.length, onClick: () => setFiltro('NOTIFICADO') }
+        ]} />
+
+      <div className="adm-section">
+        <h3><Stamp size={18} /> Notificación de licencias y resoluciones</h3>
+        <Chips opciones={[['tramite', 'En trámite'], ['alertas', 'Alertas'], ['PENDIENTE_CITACION', 'Citación'], ['PENDIENTE_PERSONAL', 'Notif. personal'],
+          ['PENDIENTE_AVISO', 'Por aviso'], ['AVISO_ENVIADO', 'Sin constancia'], ['NOTIFICADO', 'Notificados'], ['todos', 'Todos']]}
+          valor={filtro} onCambio={setFiltro} />
+        <input className="search-input" placeholder="Buscar radicado o solicitante" value={buscar} onChange={e => setBuscar(e.target.value)} style={{ marginBottom: 12 }} />
+        <div className="table"><table>
+          <thead><tr><th>Radicado</th><th>Solicitante</th><th>Expedición</th><th>Estado</th><th>Término</th><th>Registrar</th></tr></thead>
+          <tbody>
+            {filas.length === 0 && <tr><td colSpan={6} style={{ textAlign: 'center', color: '#888' }}>Nada en este filtro.</td></tr>}
+            {filas.map(p => {
+              const n = p.notificacion;
+              const ui = ESTADO_NOTIF_UI[n.estado];
+              return (
+                <tr key={p.radicado}>
+                  <td><b>{p.radicado}</b><div className="adm-mini">{n.tipo.nombre}</div></td>
+                  <td>{p.solicitante || '—'}<div className="adm-mini">{[p.telefono, p.correo].filter(Boolean).join(' · ')}</div></td>
+                  <td>{corta(n.fechaActo)}</td>
+                  <td>
+                    <span className={`badge ${ui.color}`}>{n.estadoLabel}</span>
+                    {n.citacion && <div className="adm-mini">Citación: {corta(n.citacion)}</div>}
+                    {n.avisoEnvio && <div className="adm-mini">Aviso: {corta(n.avisoEnvio)}</div>}
+                    {n.fechaNotificacion && <div className="adm-mini">Notificado: {corta(n.fechaNotificacion)}</div>}
+                  </td>
+                  <td>
+                    {n.limite ? (<>
+                      <div>{n.estado === 'PENDIENTE_CITACION' ? 'Enviar citación' : 'Presentarse'} hasta {corta(n.limite)}</div>
+                      <span className={`badge ${badgeDias(n.diasRestantes)}`}>{textoDias(n.diasRestantes)}</span>
+                    </>) : n.estado === 'PENDIENTE_AVISO' ? (
+                      <div>No se presentó (venció {corta(n.desde)})<div className="adm-mini">{n.diasEsperando} d hábiles esperando el aviso</div></div>
+                    ) : '—'}
+                  </td>
+                  <td style={{ minWidth: 230 }}>
+                    {ui.siguiente.map(c => <RegistroFecha key={c} p={p} campo={c} api={api} onActualizado={onActualizado} valorInicial="" compacto />)}
+                    <button className="adm-icon-btn" onClick={() => setAbierto(abierto === p.radicado ? null : p.radicado)}>
+                      {abierto === p.radicado ? 'Ocultar fechas' : 'Corregir fechas'}
+                    </button>
+                    {abierto === p.radicado && (
+                      <div style={{ marginTop: 8, padding: 8, background: '#fafafa', borderRadius: 8 }}>
+                        {Object.keys(PASOS_NOTIF).map(c => (
+                          <RegistroFecha key={`${c}-${n[CAMPO_FECHA_NOTIF[c]] || ''}`} p={p} campo={c} api={api} onActualizado={onActualizado}
+                            valorInicial={n[CAMPO_FECHA_NOTIF[c]] || ''} compacto />
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table></div>
+        <p className="adm-mini" style={{ marginTop: 10 }}>
+          Las fechas que registre aquí se guardan en el Excel (columnas BM, BN, BP y BQ). La notificación por aviso se entiende surtida al finalizar el día hábil siguiente a la entrega.
+        </p>
+      </div>
     </>
   );
 }

@@ -276,7 +276,7 @@ export default function Administrativo({ token, usuario, onSesionExpirada }) {
       {tab === 'resumen' && <Resumen datos={datos} irA={setTab} />}
       {tab === 'ldf' && <Ldf {...comunes} onGuardado={actualizarDocs} radicadoInicial={radicadoInicial} />}
       {tab === 'actas' && <ActasPagos {...comunes} />}
-      {tab === 'notificaciones' && <NotificacionActos datos={datos} api={api}
+      {tab === 'notificaciones' && <NotificacionActos datos={datos} api={api} token={token}
         onActualizado={(rad, notificacion) => setDatos(d => ({ ...d, proyectos: d.proyectos.map(p => p.radicado === rad ? { ...p, notificacion } : p) }))} />}
       {tab === 'recordatorios' && <Recordatorios datos={datos} api={api} usuario={usuario} onConfig={(config) => setDatos(d => ({ ...d, config }))} />}
     </div>
@@ -1113,11 +1113,201 @@ function RegistroFecha({ p, campo, api, onActualizado, valorInicial, compacto })
   );
 }
 
-function NotificacionActos({ datos, api, onActualizado }) {
+// ---------- Correos de citación y aviso (salen de informacion@) ----------
+
+const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const UNIDADES = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince',
+  'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis',
+  'veintisiete', 'veintiocho', 'veintinueve'];
+const DECENAS = { 3: 'treinta', 4: 'cuarenta', 5: 'cincuenta', 6: 'sesenta', 7: 'setenta', 8: 'ochenta', 9: 'noventa' };
+const enLetras = (n) => n < 30 ? UNIDADES[n] : `${DECENAS[Math.floor(n / 10)]}${n % 10 ? ` y ${UNIDADES[n % 10]}` : ''}`;
+const hoyIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+const fechaNotifLarga = (iso) => `${iso.slice(8, 10)} de ${MESES_L[+iso.slice(5, 7) - 1]} de ${iso.slice(0, 4)}`;
+const fechaAvisoTitulo = (iso) => `${MESES_L[+iso.slice(5, 7) - 1].toUpperCase()} ${+iso.slice(8, 10)} DE ${iso.slice(0, 4)}`;
+// "(30) treinta de noviembre de dos mil veintiséis (2026)"
+const fechaEnLetras = (iso) => {
+  if (!iso) return '(fecha de la citación)';
+  const d = +iso.slice(8, 10), y = +iso.slice(0, 4);
+  return `(${iso.slice(8, 10)}) ${d === 1 ? 'primero' : enLetras(d)} de ${MESES_L[+iso.slice(5, 7) - 1]} de dos mil ${enLetras(y - 2000)} (${y})`;
+};
+
+const PIE_NOTIF = `La Curaduría 2 Pereira informa que el correo electrónico único y exclusivo para recibir notificaciones es: **informacion@curaduria2pereira.com.co** en el asunto del correo tener presente el número de radicación, el área y/o nombre del profesional al cual va dirigida la comunicación.
+
+Agradecemos la atención prestada y los invitamos hacer uso de nuestros canales de información:
+Conmutador: (606) 3419132 - (606) 3419133 · Celular Empresarial: (+57) 3216521692 · WhatsApp: (+57) 3246664725 · Sitio Web: https://curaduria2pereira.com.co
+
+Cordialmente,
+
+Curaduría Urbana N.° 2 de Pereira`;
+
+const RECURSOS_LICENCIA = 'El recurso de apelación podrá interponerse directamente, o como subsidiario del de reposición y, cuando proceda, será obligatorio para acceder a la jurisdicción, el de queja podrá interponerse facultativamente cuando se niegue la apelación (art.25 Decreto 1783 de 2021 art. 76, Código de Procedimiento Administrativo y de lo contencioso Administrativo – Ley 1437 de 2.011), podrán presentarse de manera presencial o electrónica, de conformidad con lo previsto en el Capítulo IV del Código de Procedimiento Administrativo y de lo Contencioso Administrativo, y de las demás normas que reglamentan los procedimientos por medios electrónicos. (Decreto 1783 de 2021 Art. 25).';
+const RECURSOS_DESIST = '(Inciso Tercero parágrafo 1 art. 2.2.6.1.2.3.9 Decreto Nacional 1.077 de 2.015).';
+
+function textoNotif(tipo, p, d) {
+  const correos = String(p.correo || '').split(/[;,\s]+/).filter(Boolean).join('\n');
+  const res = `Resolución N°${d.numero || '(número)'} "${d.titulo || '(título de la resolución)'}"`;
+  if (tipo === 'citacion') {
+    return `**CITACIÓN PARA NOTIFICACIÓN PERSONAL**
+
+Pereira, ${fechaNotifLarga(hoyIso())}
+
+SEÑOR(A):
+**${(p.solicitante || '').toUpperCase()}**
+DIRECCIÓN: ${correos}
+
+REF: CITACIÓN NOTIFICACIÓN PERSONAL
+
+En los términos del artículo 68 del Código de Procedimiento Administrativo y de lo Contencioso Administrativo, me permito citarlos a comparecer a este despacho dentro del término de cinco (5) días hábiles siguientes al recibo de esta comunicación para efectos de surtir notificación personal del siguiente acto administrativo:
+
+**${res}**. En el evento de no comparecer le será notificado por Aviso, de conformidad con lo determinado en el artículo 69 de la ley 1437 de 2011.
+
+${PIE_NOTIF}`;
+  }
+  const recursos = p.notificacion?.tipo?.clave === 'desistimiento' ? RECURSOS_DESIST : RECURSOS_LICENCIA;
+  return `**NOTIFICACIÓN POR AVISO**
+
+${fechaAvisoTitulo(hoyIso())}
+
+Para efectos de cumplir la notificación de:
+**Resolución N°${d.numero || '(número)'}**
+**"${d.titulo || '(título de la resolución)'}"**
+
+DIRECCIÓN: ${correos}
+
+La Curaduría Urbana Segunda de Pereira, con el objeto de dar cumplimiento a lo ordenado por el artículo 69 de la LEY 1437 DE 2011, en concordancia con el artículo 2.2.6.1.2.3.7 del Decreto 1077 de 2015, procede a notificar por medio del presente AVISO a: **${(p.solicitante || '').toUpperCase()}**, quien no compareció a la citación enviada a través del correo electrónico, el día ${fechaEnLetras(p.notificacion?.citacion || d.citacion?.dia)}, para ser notificado del siguiente acto administrativo: ${res}. Proferida por esta curaduría. Contra el presente acto administrativo procede el recurso de reposición ante el curador urbano 2, debiendo interponerse dentro de los diez días hábiles siguientes a su notificación. ${recursos} Se dejará constancia de la entrega de copia íntegra, autentica y gratuita de esta resolución a los notificados. La presente notificación se entiende surtida al finalizar el día siguiente al de la entrega del aviso en el lugar de destino.
+
+${PIE_NOTIF}`;
+}
+
+function NotifCorreoModal({ p, tipo, api, token, onEnviado, onCerrar }) {
+  const [reg, setReg] = useState(null);
+  const [numero, setNumero] = useState('');
+  const [titulo, setTitulo] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [para, setPara] = useState(String(p.correo || '').split(/[;,\s]+/).filter(Boolean).join(', '));
+  const [asunto, setAsunto] = useState(tipo === 'citacion' ? 'CITACIÓN PARA NOTIFICACIÓN PERSONAL' : 'NOTIFICACIÓN POR AVISO');
+  const [texto, setTexto] = useState('');
+  const [ocupado, setOcupado] = useState('');
+  const [error, setError] = useState('');
+  const [listo, setListo] = useState(null);
+
+  useEffect(() => {
+    api(`/api/notif-actos?radicado=${encodeURIComponent(p.radicado)}`).then(r => {
+      const g = r.registro || {};
+      const tit = g.titulo || (p.notificacion?.tipo?.clave === 'desistimiento' ? 'Por el cual se dispone archivo por desistimiento' : '');
+      setReg(g); setNumero(g.numero || ''); setTitulo(tit);
+      setTexto(textoNotif(tipo, p, { ...g, titulo: tit }));
+    }).catch(e => setError(e.message));
+  }, []);
+
+  const rehacer = (n = numero, t = titulo, g = reg) => setTexto(textoNotif(tipo, p, { ...g, numero: n, titulo: t }));
+  const guardarDatos = async () => {
+    try { const r = await api('/api/notif-actos', { method: 'POST', body: JSON.stringify({ accion: 'datos', radicado: p.radicado, numero, titulo }) }); setReg(r.registro); rehacer(); }
+    catch (e) { setError(e.message); }
+  };
+  const traerRepositorio = async () => {
+    setOcupado('repositorio'); setError('');
+    try {
+      const r = await api('/api/notif-actos', { method: 'POST', body: JSON.stringify({ accion: 'repositorio', radicado: p.radicado, codigo }) });
+      setReg(r.registro);
+      if (r.registro.numero && !numero) { setNumero(r.registro.numero); rehacer(r.registro.numero, titulo, r.registro); }
+    } catch (e) { setError(e.message); }
+    setOcupado('');
+  };
+  const subir = async (archivo) => {
+    if (!archivo) return;
+    setOcupado('subiendo'); setError('');
+    try {
+      const ini = await api('/api/notif-actos', { method: 'POST', body: JSON.stringify({ accion: 'iniciarCarga', radicado: p.radicado, nombre: archivo.name, tamano: archivo.size }) });
+      let fin = null;
+      for (let i = 0; i < archivo.size; i += ini.tamParte) {
+        const trozo = archivo.slice(i, Math.min(i + ini.tamParte, archivo.size));
+        const r = await fetch(`/api/notif-actos?carga=${ini.token}&inicio=${i}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' }, body: trozo });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.error || 'No se pudo subir');
+        if (d.completo) fin = d.registro;
+      }
+      if (fin) setReg(fin);
+    } catch (e) { setError(e.message); }
+    setOcupado('');
+  };
+  const enviar = async () => {
+    if (!numero.trim() || !titulo.trim()) { setError('Escriba el número y el título de la resolución'); return; }
+    if (tipo === 'aviso' && !reg?.resolucion) { setError('Adjunte la resolución antes de enviar el aviso'); return; }
+    setOcupado('enviando'); setError('');
+    try {
+      await api('/api/notif-actos', { method: 'POST', body: JSON.stringify({ accion: 'datos', radicado: p.radicado, numero, titulo }) });
+      const r = await api('/api/notif-actos', { method: 'POST', body: JSON.stringify({ accion: 'enviar', radicado: p.radicado, tipo, para, asunto, texto }) });
+      setListo(r);
+      if (r.notificacion) onEnviado(p.radicado, r.notificacion);
+    } catch (e) { setError(e.message); }
+    setOcupado('');
+  };
+
+  return (
+    <div className="adm-modal-fondo" onClick={onCerrar}>
+      <div className="adm-modal" onClick={e => e.stopPropagation()}>
+        <h3><Mail size={18} /> {tipo === 'citacion' ? 'Citación para notificación personal' : 'Notificación por aviso'} — {p.radicado}</h3>
+        {listo ? (
+          <>
+            <div className="adm-ok">Correo enviado a <b>{para}</b> desde informacion@. La fecha quedó registrada en el Excel ({tipo === 'citacion' ? 'columna BM' : 'columna BP'}).</div>
+            {listo.aviso && <p className="error-msg">{listo.aviso}</p>}
+            <button className="adm-btn" onClick={onCerrar}>Cerrar</button>
+          </>
+        ) : !reg ? <div className="loading">Cargando…</div> : (
+          <>
+            <p className="adm-mini" style={{ marginBottom: 10 }}>De: <b>informacion@curaduria2pereira.com.co</b> · {p.notificacion?.tipo?.nombre}</p>
+            <div className="adm-adjunto" style={{ marginBottom: 12 }}>
+              <b style={{ fontSize: 13 }}>Resolución</b>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 8, marginTop: 6 }}>
+                <label className="adm-campo">Número
+                  <input value={numero} onChange={e => setNumero(e.target.value)} onBlur={guardarDatos} placeholder="66001-2-26-3218" />
+                </label>
+                <label className="adm-campo">Título
+                  <input value={titulo} onChange={e => setTitulo(e.target.value)} onBlur={guardarDatos} placeholder="LICENCIA URBANÍSTICA DE CONSTRUCCIÓN Modalidad OBRA NUEVA" />
+                </label>
+              </div>
+              <div style={{ fontSize: 13, margin: '6px 0' }}>
+                {reg.resolucion
+                  ? <>📎 <a href={reg.resolucion.url} target="_blank" rel="noreferrer">{reg.resolucion.nombre}</a> <span className="adm-mini">({(reg.resolucion.tamano / 1048576).toFixed(1)} MB{tipo === 'aviso' ? ' · va adjunta al aviso' : ''})</span></>
+                  : <span className="adm-mini">{tipo === 'aviso' ? 'Falta adjuntar la resolución (obligatoria para el aviso).' : 'Opcional en la citación; se usa después en el aviso.'}</span>}
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input value={codigo} onChange={e => setCodigo(e.target.value)} placeholder="Código del repositorio (p. ej. P203N0)" style={{ padding: '6px 8px', border: '1px solid #ddd', borderRadius: 6, fontSize: 13, width: 230 }} />
+                <button className="adm-icon-btn" disabled={!codigo.trim() || !!ocupado} onClick={traerRepositorio}>{ocupado === 'repositorio' ? 'Trayendo…' : 'Traer del repositorio'}</button>
+                <a className="adm-icon-btn" href="http://repositoriodocumental.com/lf/P2" target="_blank" rel="noreferrer"><Link2 size={13} /> Abrir repositorio</a>
+                <label className="adm-icon-btn" style={{ cursor: 'pointer' }}>{ocupado === 'subiendo' ? 'Subiendo…' : 'Subir PDF'}
+                  <input type="file" accept="application/pdf" style={{ display: 'none' }} disabled={!!ocupado} onChange={e => subir(e.target.files[0])} />
+                </label>
+              </div>
+            </div>
+            <label className="adm-campo">Para <span className="adm-mini">(varios separados por coma)</span>
+              <input value={para} onChange={e => setPara(e.target.value)} />
+            </label>
+            <label className="adm-campo">Asunto
+              <input value={asunto} onChange={e => setAsunto(e.target.value)} />
+            </label>
+            <label className="adm-campo">Mensaje <button className="adm-icon-btn" style={{ marginLeft: 8 }} onClick={(e) => { e.preventDefault(); rehacer(); }}><RefreshCw size={12} /> Rehacer con los datos</button>
+              <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={16} />
+            </label>
+            {error && <p className="error-msg">{error}</p>}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button className="adm-btn sec" onClick={onCerrar}>Cancelar</button>
+              <button className="adm-btn" onClick={enviar} disabled={!!ocupado}><Send size={15} /> {ocupado === 'enviando' ? 'Enviando…' : 'Enviar'}</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function NotificacionActos({ datos, api, token, onActualizado }) {
   const { config } = datos;
   const [filtro, setFiltro] = useState('tramite');
   const [buscar, setBuscar] = useState('');
   const [abierto, setAbierto] = useState(null);
+  const [correo, setCorreo] = useState(null);
   const lista = datos.proyectos.filter(p => p.notificacion)
     .sort((a, b) => String(a.notificacion.limite || a.notificacion.desde || '9').localeCompare(String(b.notificacion.limite || b.notificacion.desde || '9')));
   const de = (e) => lista.filter(p => p.notificacion.estado === e);
@@ -1146,6 +1336,7 @@ function NotificacionActos({ datos, api, onActualizado }) {
           { label: 'Notificados', valor: notificados.length, onClick: () => setFiltro('NOTIFICADO') }
         ]} />
 
+      {correo && <NotifCorreoModal p={correo.p} tipo={correo.tipo} api={api} token={token} onEnviado={onActualizado} onCerrar={() => setCorreo(null)} />}
       <div className="adm-section">
         <h3><Stamp size={18} /> Notificación de licencias y resoluciones</h3>
         <Chips opciones={[['tramite', 'En trámite'], ['alertas', 'Alertas'], ['PENDIENTE_CITACION', 'Citación'], ['PENDIENTE_PERSONAL', 'Notif. personal'],
@@ -1179,6 +1370,8 @@ function NotificacionActos({ datos, api, onActualizado }) {
                     ) : '—'}
                   </td>
                   <td style={{ minWidth: 230 }}>
+                    {n.estado === 'PENDIENTE_CITACION' && <button className="adm-btn" style={{ marginBottom: 6 }} onClick={() => setCorreo({ p, tipo: 'citacion' })}><Send size={14} /> Enviar citación</button>}
+                    {n.estado === 'PENDIENTE_AVISO' && <button className="adm-btn" style={{ marginBottom: 6 }} onClick={() => setCorreo({ p, tipo: 'aviso' })}><Send size={14} /> Enviar aviso</button>}
                     {ui.siguiente.map(c => <RegistroFecha key={c} p={p} campo={c} api={api} onActualizado={onActualizado} valorInicial="" compacto />)}
                     <button className="adm-icon-btn" onClick={() => setAbierto(abierto === p.radicado ? null : p.radicado)}>
                       {abierto === p.radicado ? 'Ocultar fechas' : 'Corregir fechas'}

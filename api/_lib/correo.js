@@ -12,7 +12,8 @@ import { olvidarTokenGraph, tokenGraph } from './excel.js';
 
 export const REMITENTES = {
   ldf: 'ldf@curaduria2pereira.com.co',
-  control: 'controldeterminos@curaduria2pereira.com.co'
+  control: 'controldeterminos@curaduria2pereira.com.co',
+  notificaciones: 'informacion@curaduria2pereira.com.co'   // citaciones y avisos (Camila Salazar)
 };
 
 // Qué buzón envía cada tipo de correo
@@ -33,6 +34,9 @@ export const correoValido = (c) => /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/.test(Strin
 
 export async function enviarCorreo(opciones, reintento = true) {
   const { de, para, copiaA, responderA, asunto, html, adjuntos = [] } = opciones;
+  // Graph no acepta más de ~4 MB en una sola llamada: con adjuntos grandes se arma un borrador
+  const pesoAdjuntos = adjuntos.reduce((t, a) => t + String(a.base64 || '').length, 0);
+  if (pesoAdjuntos > 3 * 1024 * 1024) return enviarCorreoGrande(opciones);
   const token = await tokenGraph();
   const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(de)}/sendMail`, {
     method: 'POST',
@@ -160,3 +164,55 @@ Cordialmente,
 **Por favor no responder a este correo directamente**, la Curaduría 2 Pereira informa que el correo electrónico único y exclusivo para recibir documentos y comunicaciones es informacion@curaduria2pereira.com.co`
   }
 };
+
+// Correo con adjuntos grandes (resoluciones escaneadas de 5 MB o más):
+// borrador → adjuntos por sesión de carga → enviar. Requiere el permiso Mail.ReadWrite en Azure.
+async function enviarCorreoGrande({ de, para, copiaA, responderA, asunto, html, adjuntos = [] }) {
+  const token = await tokenGraph();
+  const buzon = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(de)}`;
+  const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const fallo = async (r, paso) => {
+    let detalle = '';
+    try { detalle = (await r.json())?.error?.message || ''; } catch { /* sin cuerpo */ }
+    if (r.status === 403 || /Access is denied|Authorization_RequestDenied/i.test(detalle)) {
+      const e = new Error('El adjunto pesa más de 3 MB y para enviarlo Microsoft exige el permiso Mail.ReadWrite (aplicación) en Azure, que todavía no está concedido.');
+      e.sinPermiso = true;
+      throw e;
+    }
+    throw new Error(`No se pudo enviar el correo (${paso}, ${r.status}). ${detalle}`.trim());
+  };
+  let r = await fetch(`${buzon}/messages`, {
+    method: 'POST', headers: h,
+    body: JSON.stringify({
+      subject: asunto,
+      body: { contentType: 'HTML', content: html },
+      toRecipients: (Array.isArray(para) ? para : [para]).map(address => ({ emailAddress: { address } })),
+      bccRecipients: copiaA ? [{ emailAddress: { address: copiaA } }] : [],
+      replyTo: responderA ? [{ emailAddress: { address: responderA } }] : []
+    })
+  });
+  if (!r.ok) return fallo(r, 'borrador');
+  const { id } = await r.json();
+  for (const a of adjuntos) {
+    const datos = Buffer.from(a.base64, 'base64');
+    if (datos.length < 3 * 1024 * 1024) {
+      r = await fetch(`${buzon}/messages/${id}/attachments`, { method: 'POST', headers: h,
+        body: JSON.stringify({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.nombre, contentType: a.tipo, contentBytes: a.base64 }) });
+      if (!r.ok) return fallo(r, 'adjunto');
+      continue;
+    }
+    r = await fetch(`${buzon}/messages/${id}/attachments/createUploadSession`, { method: 'POST', headers: h,
+      body: JSON.stringify({ AttachmentItem: { attachmentType: 'file', name: a.nombre, size: datos.length, contentType: a.tipo } }) });
+    if (!r.ok) return fallo(r, 'sesión del adjunto');
+    const { uploadUrl } = await r.json();
+    const PARTE = 320 * 1024 * 10;
+    for (let i = 0; i < datos.length; i += PARTE) {
+      const trozo = datos.subarray(i, Math.min(i + PARTE, datos.length));
+      const p = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Length': String(trozo.length), 'Content-Range': `bytes ${i}-${i + trozo.length - 1}/${datos.length}`, 'Content-Type': 'application/octet-stream' }, body: trozo });
+      if (![200, 201, 202].includes(p.status)) return fallo(p, 'carga del adjunto');
+    }
+  }
+  r = await fetch(`${buzon}/messages/${id}/send`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) return fallo(r, 'envío');
+}
+

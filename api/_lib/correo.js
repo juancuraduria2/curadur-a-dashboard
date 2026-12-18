@@ -167,7 +167,16 @@ Cordialmente,
 
 // Correo con adjuntos grandes (resoluciones escaneadas de 5 MB o más):
 // borrador → adjuntos por sesión de carga → enviar. Requiere el permiso Mail.ReadWrite en Azure.
-async function enviarCorreoGrande({ de, para, copiaA, responderA, asunto, html, adjuntos = [] }) {
+async function enviarCorreoGrande(opciones, reintento = true) {
+  try { return await enviarCorreoGrandeUnaVez(opciones); }
+  catch (e) {
+    // Un token pedido antes de conceder Mail.ReadWrite no lo trae: se pide uno nuevo una vez
+    if (e.sinPermiso && reintento) { olvidarTokenGraph(); return enviarCorreoGrande(opciones, false); }
+    throw e;
+  }
+}
+
+async function enviarCorreoGrandeUnaVez({ de, para, copiaA, responderA, asunto, html, adjuntos = [] }) {
   const token = await tokenGraph();
   const buzon = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(de)}`;
   const h = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };

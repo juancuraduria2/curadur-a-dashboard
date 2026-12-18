@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { REVISORES, CONTACTOS, resolverContactos } from './_lib/revisores.js';
 import { redisSet } from './_lib/informes.js';
 import { lineaDeTiempo, leerBitacora } from './_lib/historial.js';
+import { descargarResolucion } from './_lib/resoluciones.js';
 import { leerProyectos } from './_lib/excel.js';
 import { redis, leerJSON } from './_lib/redis.js';
 import { hoyBogota, habilesEntre, fechaExcel } from './_lib/fechas.js';
@@ -204,6 +205,17 @@ const HERRAMIENTAS = [
       const conteo = {};
       for (const x of lista) conteo[x.estadoLabel] = (conteo[x.estadoLabel] || 0) + 1;
       return { hoy: ctx.hoy, desde: ctx.config.notifDesde, conteo, expedientes: lista };
+    }
+  },
+  {
+    name: 'resolucion_repositorio',
+    description: 'Verifica una resolución publicada en el Repositorio Documental de la Curaduría por su código de verificación (el que va bajo el QR, p. ej. P203N0): si se puede descargar, su nombre de archivo y tamaño, y el enlace.',
+    inputSchema: { type: 'object', properties: { codigo: { type: 'string', description: 'Código de verificación, p. ej. P203N0, o enlace http://repositoriodocumental.com/v/…' } }, required: ['codigo'] },
+    async run(a = {}) {
+      try {
+        const r = await descargarResolucion(a.codigo);
+        return { ok: true, codigo: r.codigo, nombre: r.nombre, tamanoMB: +(r.buffer.length / 1048576).toFixed(2), enlace: `http://repositoriodocumental.com/v/${r.codigo}`, origenPdf: r.origen };
+      } catch (e) { return { ok: false, error: e.message, titulo: e.titulo, enlacesProbados: e.enlaces }; }
     }
   },
   {

@@ -21,7 +21,7 @@ export function verificarToken(req) {
 
 // Módulo Administrativo: admins (Juan, Luis Fernando), control de términos (Valentina)
 // y legal y debida forma (Johana)
-export const ROLES_ADMINISTRATIVO = ['admin', 'control', 'legal'];
+export const ROLES_ADMINISTRATIVO = ['admin', 'control', 'legal', 'notificaciones'];
 
 export const puedeAdministrativo = (usuario) =>
   !!usuario && ROLES_ADMINISTRATIVO.includes(usuario.rol);

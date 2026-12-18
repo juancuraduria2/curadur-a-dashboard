@@ -34,6 +34,13 @@ const USUARIOS = {
     rol: 'legal'
   },
 
+  // Notificaciones de licencias y resoluciones - módulo Administrativo
+  'camila': {
+    passwordEnv: 'PASSWORD_CAMILA',
+    nombre: 'Camila Salazar',
+    rol: 'notificaciones'
+  },
+
   // Técnicos - solo pueden ver su propia vista personal
   'adriana': {
     passwordEnv: 'PASSWORD_ADRIANA',

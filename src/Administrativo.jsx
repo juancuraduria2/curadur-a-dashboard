@@ -15,7 +15,7 @@ import { Clock, AlertTriangle, FileText, Bell, Settings, RefreshCw, Save, Plus, 
 //  3. Actas y pagos (Valentina)      — actas de observaciones, pagos y posibles desistimientos
 //  4. Recordatorios (admins)         — prueba de envío, historial y configuración
 
-export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'control', 'legal'].includes(usuario.rol);
+export const puedeVerAdministrativo = (usuario) => !!usuario && ['admin', 'control', 'legal', 'notificaciones'].includes(usuario.rol);
 
 const PORTAL_URL = `${typeof window !== 'undefined' ? window.location.origin : ''}/consulta`;
 const corta = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
@@ -174,7 +174,8 @@ const AREAS = {
 const PESTANAS_POR_ROL = {
   admin: ['resumen', 'ldf', 'actas', 'notificaciones', 'recordatorios'],
   legal: ['ldf', 'actas', 'notificaciones'],   // Johana: mismo acceso que Valentina, empieza en su área
-  control: ['actas', 'notificaciones', 'ldf']
+  control: ['actas', 'notificaciones', 'ldf'],
+  notificaciones: ['notificaciones']   // Camila Salazar
 };
 
 export default function Administrativo({ token, usuario, onSesionExpirada }) {

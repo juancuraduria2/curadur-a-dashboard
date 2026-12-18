@@ -157,7 +157,7 @@ const puedeVer = (rol, vista) => {
 
 // Johana (legal) tiene el mismo acceso que Valentina (control)
 const puedeVerOtrosTecnicos = (rol) => {
-  return rol === 'admin' || rol === 'control' || rol === 'legal';
+  return rol === 'admin' || rol === 'control' || rol === 'legal' || rol === 'notificaciones';
 };
 
 // ============================================
@@ -1003,7 +1003,7 @@ function App() {
         if (data.success) {
           setUsuarioActual(data.usuario);
           setToken(tokenGuardado);
-          if (data.usuario?.rol === 'legal') setVista('administrativo');
+          if (['legal', 'notificaciones'].includes(data.usuario?.rol)) setVista('administrativo');
         } else {
           localStorage.removeItem('authToken');
           localStorage.removeItem('authUser');
@@ -1028,7 +1028,7 @@ function App() {
   const manejarLoginExitoso = (usuario, tokenNuevo) => {
     setUsuarioActual(usuario);
     setToken(tokenNuevo);
-    if (usuario?.rol === 'legal') setVista('administrativo');
+    if (['legal', 'notificaciones'].includes(usuario?.rol)) setVista('administrativo');
   };
 
   const cerrarSesion = () => {
@@ -1293,6 +1293,7 @@ function App() {
     if (rol === 'admin') return 'Administrador';
     if (rol === 'control') return 'Control de términos';
     if (rol === 'legal') return 'Legal y debida forma';
+    if (rol === 'notificaciones') return 'Notificaciones';
     if (rol === 'tecnico') return 'Técnico';
     return 'Usuario';
   };

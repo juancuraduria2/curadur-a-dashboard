@@ -17,19 +17,19 @@ const suma = (lista, campo) => lista.reduce((s, x) => s + (x[campo] || 0), 0);
 const pct = (a, b) => (b > 0 ? `${((a / b) * 100).toFixed(1).replace('.', ',')} %` : '—');
 const plural = (n, uno, varios) => `${n.toLocaleString('es-CO')} ${n === 1 ? uno : varios}`;
 
-export default function InformeCurador({ datos }) {
+export default function InformeCurador({ datos, anio }) {
   const { estrategicos: e, noEstrategicos: n, total: t } = datos.pronostico;
   const enPagos = datos.filas.filter(f => f.situacion === 'porPagar' && f.cv > 0)
     .sort((a, b) => String(a.limitePago || '9').localeCompare(String(b.limitePago || '9')) || b.cv - a.cv);
   const tramite = datos.filas.filter(f => f.situacion === 'enTramite' && f.estrategico);
-  const cerrados = datos.filas.filter(f => f.situacion === 'cerrado' && f.cv > 0);
+  const cerrados = datos.filas.filter(f => f.situacion === 'cerrado' && f.cv > 0 && f.mes.startsWith(anio));
   const sinSeguimiento = datos.filas.filter(f => f.situacion === 'sinProyecto' && f.cv > 0);
   const sinMarcar = datos.filas.filter(f => f.estrategico && !f.marcado && ['enTramite', 'porPagar'].includes(f.situacion));
-  const estimados = datos.filas.filter(f => f.mesEstimado).length;
+  const estimados = datos.filas.filter(f => f.mesEstimado && f.mes.startsWith(anio)).length;
   const limites = Object.keys(t.porMes).sort((a, b) => orden(a).localeCompare(orden(b)));
   const cv = (g, k) => (g.porMes[k] ? g.porMes[k].cv : 0);
   const totalMes = (m) => m.cvEstrategicos + m.cvNoEstrategicos + m.cf + m.cu;
-  const meses = [...datos.meses].sort((a, b) => a.mes.localeCompare(b.mes));
+  const meses = datos.meses.filter(m => m.mes.startsWith(anio)).sort((a, b) => a.mes.localeCompare(b.mes));
 
   const porEstado = Object.values(tramite.reduce((r, f) => {
     r[f.estado] = r[f.estado] || { estado: f.estado, proyectos: 0, cv: 0 };
@@ -46,7 +46,7 @@ export default function InformeCurador({ datos }) {
     `Más adelante hay ${pesos(t.enTramite)} en proyectos que siguen en trámite. ${plural(tramite.length, 'proyecto estratégico concentra', 'proyectos estratégicos concentran')} el ${pct(e.enTramite, t.enTramite)} de ese valor.`,
     ...(mayores.length === 5 ? [`Los cinco estratégicos de mayor valor en trámite suman ${pesos(suma(mayores, 'cv'))}, el ${pct(suma(mayores, 'cv'), t.enTramite)} de lo que está en trámite.`] : []),
     ...(mayores.length && mayores[0].cv >= t.enTramite * 0.2 ? [`Un solo proyecto, el ${mayores[0].radicado}${mayores[0].solicitante ? ` (${mayores[0].solicitante})` : ''}, vale ${pesos(mayores[0].cv)}, el ${pct(mayores[0].cv, t.enTramite)} de lo que está en trámite. Estado actual: ${mayores[0].estado}.`] : []),
-    ...(cerrados.length ? [`${plural(cerrados.length, 'proyecto desistido o negado representaba', 'proyectos desistidos o negados representaban')} ${pesos(suma(cerrados, 'cv'))} de cargo variable que ya no se espera recibir.`] : [])
+    ...(cerrados.length ? [`${plural(cerrados.length, `proyecto radicado en ${anio} y desistido o negado representaba`, `proyectos radicados en ${anio} y desistidos o negados representaban`)} ${pesos(suma(cerrados, 'cv'))} de cargo variable que ya no se espera recibir.`] : [])
   ];
 
   return (
@@ -59,7 +59,7 @@ export default function InformeCurador({ datos }) {
         <div className="inf-cabecera-der">
           <div className="inf-titulo">Informe de Ingresos por Proyecto</div>
           <div className="inf-periodo">Corte al {fechaLarga(datos.hoy)}</div>
-          <div className="inf-meta">Radicados de {nombreMes(meses[0].mes)} a {nombreMes(meses[meses.length - 1].mes)}</div>
+          <div className="inf-meta">Pagos y trámites de todos los años · Expensas de {anio}</div>
           <div className="inf-confidencial">Confidencial · Uso exclusivo del Curador</div>
         </div>
       </div>
@@ -130,7 +130,7 @@ export default function InformeCurador({ datos }) {
       )}
 
       <div className="inf-seccion inf-sin-corte">
-        <div className="inf-h2">{tramite.length > 0 ? 4 : 3}. Expensas por mes de radicación</div>
+        <div className="inf-h2">{tramite.length > 0 ? 4 : 3}. Expensas por mes de radicación, {anio}</div>
         <table className="inf-tabla">
           <thead><tr><th>Mes</th><th className="num">Radicados</th><th className="num">CV estratégicos</th><th className="num">CV no estratégicos</th><th className="num">Cargo fijo</th><th className="num">Cargo único</th><th className="num">Total</th></tr></thead>
           <tbody>

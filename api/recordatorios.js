@@ -3,6 +3,7 @@ import { leerProyectos } from './_lib/excel.js';
 import { ENCABEZADO_CORREO, PORTAL_URL, correoValido, enviarCorreo, escapar, remitenteDe } from './_lib/correo.js';
 import { FORMATO_AMPLIACION } from './_lib/formato-ampliacion.js';
 import { redis } from './_lib/redis.js';
+import { asegurarCierre } from './_lib/cierre.js';
 import { aTextoCorto, esHabil, hoyBogota } from './_lib/fechas.js';
 import {
   columnasDisponiblesDe, estadoDe, ESTADOS_FINALES, etapaCliente, leerConfig,
@@ -125,6 +126,11 @@ export default async (req, res) => {
     const hoy = hoyBogota();
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const pidioSimulacion = acceso.origen === 'manual' && body.simular !== false;
+
+    // Cierre anual: en enero, también si es festivo. Si ya existe no hace nada.
+    if (acceso.origen === 'cron' && hoy.slice(5, 7) === '01') {
+      try { await asegurarCierre((await leerProyectos()).proyectos, hoy); } catch (e) { console.error('cierre anual', e.message); }
+    }
 
     // El cron no envía en días no hábiles (fines de semana, festivos y días de
     // descanso de la Curaduría); la configuración trae los días especiales.

@@ -7,6 +7,8 @@ import InformeEquipo, { puedeVerInformeEquipo } from './InformeEquipo.jsx';
 import Administrativo, { puedeVerAdministrativo } from './Administrativo.jsx';
 import Portal from './Portal.jsx';
 import Historial from './Historial.jsx';
+import ComparativoAnios from './ComparativoAnios.jsx';
+import { anioDeProyecto, anioDeCierre, aniosDe, conteoMensual, descargarCSV } from './anios.js';
 
 // ============================================
 // CONFIGURACIÓN
@@ -828,7 +830,7 @@ function LoginPage({ onLoginSuccess }) {
             <div className="login-visual-feature-label">Disponible</div>
           </div>
           <div className="login-visual-feature">
-            <div className="login-visual-feature-num">2026</div>
+            <div className="login-visual-feature-num">{new Date().getFullYear()}</div>
             <div className="login-visual-feature-label">Versión</div>
           </div>
         </div>
@@ -942,7 +944,7 @@ function LoginPage({ onLoginSuccess }) {
         </div>
 
         <div className="login-footer">
-          <span className="login-footer-line">© 2026 Curaduría Urbana N.° 2 de Pereira</span>
+          <span className="login-footer-line">© {new Date().getFullYear()} Curaduría Urbana N.° 2 de Pereira</span>
           <span className="login-footer-line">Todos los derechos reservados · Uso institucional</span>
         </div>
       </div>
@@ -1062,6 +1064,9 @@ function App() {
     const t = setInterval(revisar, 120000);
     return () => clearInterval(t);
   }, [token, usuarioActual, vista]);
+  // Año de los resultados: número, 'todos' o 'anteriores' (activos de años pasados)
+  const [anioSel, setAnioSel] = useState(new Date().getFullYear());
+  const [cierres, setCierres] = useState([]);
   const [busqueda, setBusqueda] = useState('');
   const [historialRad, setHistorialRad] = useState(null);
   const [modoTV, setModoTV] = useState(false);
@@ -1104,6 +1109,7 @@ function App() {
       const data = await response.json();
       if (data.success) {
         fijarDiasEspeciales(data.diasEspeciales);
+        setCierres(data.cierres || []);
         const proyectosProcesados = data.proyectos.map(p => {
           const convertido = { ...p };
 
@@ -1301,17 +1307,33 @@ function App() {
   // ==============================
   // CÁLCULOS GENERALES
   // ==============================
-  const totalProyectos = proyectos.length;
-  const proyectosEstrategicos = proyectos.filter(p => p.estrategico).length;
-  const enEstudio = proyectos.filter(p => ESTADOS_REVISION.includes(getEstadoFlujo(p))).length;
-  const aprobados = proyectos.filter(p => getEstadoFlujo(p) === 'EXPEDIDO').length;
-  const observaciones = proyectos.filter(p => getEstadoFlujo(p) === 'ACTA_OBS').length;
-  const sinLDF = proyectos.filter(p => getEstadoFlujo(p) === 'PENDIENTE_LDF').length;
-  const desistidos = proyectos.filter(p => getEstadoFlujo(p) === 'DESISTIDO').length;
-  const negados = proyectos.filter(p => getEstadoFlujo(p) === 'NEGADO').length;
-  const pendientes = proyectos.filter(p => getEstadoFlujo(p) === 'PENDIENTE').length;
-  const enPagos = proyectos.filter(p => getEstadoFlujo(p) === 'PAGOS').length;
-  const tasaAprobacion = totalProyectos > 0 ? Math.round((aprobados / totalProyectos) * 100) : 0;
+  // Los resultados se separan por año, pero ningún proyecto en curso desaparece: el año
+  // actual incluye también los radicados antes que siguen activos o que terminaron este
+  // año. Un año pasado muestra todos sus radicados. Términos, Pendientes, Pagos y los
+  // paneles de cada técnico trabajan siempre con todos los años.
+  const anioActual = new Date().getFullYear();
+  const aniosDisponibles = aniosDe(proyectos, anioActual);
+  const estaActivo = (p) => !['EXPEDIDO', 'NEGADO', 'DESISTIDO'].includes(getEstadoFlujo(p));
+  const activosAnteriores = proyectos.filter(p => anioDeProyecto(p) < anioActual && estaActivo(p));
+  const anioFiltro = modoTV ? anioActual : anioSel;
+  const proyectosAnio = anioFiltro === 'todos' ? proyectos
+    : anioFiltro === 'anteriores' ? activosAnteriores
+    : proyectos.filter(p => anioDeProyecto(p) === anioFiltro);
+  const vienenDeAntes = proyectos.filter(p => anioDeProyecto(p) < anioActual
+    && (estaActivo(p) || anioDeCierre(p, getEstadoFlujo(p)) === anioActual));
+  const proyectosVista = anioFiltro === anioActual ? [...proyectosAnio, ...vienenDeAntes] : proyectosAnio;
+  const etiquetaAnio = anioFiltro === 'todos' ? '(todos los años)' : anioFiltro === 'anteriores' ? '(activos de años anteriores)' : anioFiltro;
+  const totalProyectos = proyectosAnio.length;
+  const proyectosEstrategicos = proyectosVista.filter(p => p.estrategico).length;
+  const enEstudio = proyectosVista.filter(p => ESTADOS_REVISION.includes(getEstadoFlujo(p))).length;
+  const aprobados = proyectosVista.filter(p => getEstadoFlujo(p) === 'EXPEDIDO').length;
+  const observaciones = proyectosVista.filter(p => getEstadoFlujo(p) === 'ACTA_OBS').length;
+  const sinLDF = proyectosVista.filter(p => getEstadoFlujo(p) === 'PENDIENTE_LDF').length;
+  const desistidos = proyectosVista.filter(p => getEstadoFlujo(p) === 'DESISTIDO').length;
+  const negados = proyectosVista.filter(p => getEstadoFlujo(p) === 'NEGADO').length;
+  const pendientes = proyectosVista.filter(p => getEstadoFlujo(p) === 'PENDIENTE').length;
+  const enPagos = proyectosVista.filter(p => getEstadoFlujo(p) === 'PAGOS').length;
+  const tasaAprobacion = totalProyectos > 0 ? Math.round((proyectosAnio.filter(p => getEstadoFlujo(p) === 'EXPEDIDO').length / totalProyectos) * 100) : 0;
 
   const hoy = new Date();
   hoy.setHours(0, 0, 0, 0);
@@ -1329,6 +1351,10 @@ function App() {
     if (!ESTADOS_REVISION.includes(getEstadoFlujo(p))) return false;
     return !getFechaLimiteEtapa(p);
   });
+
+  const enAnio = new Set(proyectosVista);
+  const vencidosAnio = vencidos.filter(p => enAnio.has(p));
+  const sinFechaAnio = sinFechaInicio.filter(p => enAnio.has(p));
 
   const ORDINAL_VUELTA = { 1: '1ra', 2: '2da', 3: '3ra', 4: '4ta' };
 
@@ -1367,10 +1393,10 @@ function App() {
     return movs.sort((a, b) => b.fecha - a.fecha).slice(0, 15);
   };
 
-  const productividadEquipo = (soloEstrategicos = false) => {
+  const productividadEquipo = (soloEstrategicos = false, base = proyectosVista) => {
     const stats = {};
     TECNICOS.forEach(t => { stats[t.nombre] = { aprobados: 0, revision: 0, acta: 0, desistidos: 0, vencidos: 0, total: 0 }; });
-    const proyectosBase = soloEstrategicos ? proyectos.filter(p => p.estrategico) : proyectos;
+    const proyectosBase = soloEstrategicos ? base.filter(p => p.estrategico) : base;
     proyectosBase.forEach(p => {
       const estado = getEstadoFlujo(p);
       const nombres = [p.nombreArquitecto, p.nombreIngeniero].filter(Boolean);
@@ -1391,10 +1417,10 @@ function App() {
 
   // Eficiencia: cada profesional cuenta desde que el proyecto llega a sus manos.
   // Arquitecto: desde su asignación (Y). Ingeniero: desde el ingreso a estructural (AH).
-  const calcularEficiencia = (nombreTecnico, soloEstrategicos = false) => {
+  const calcularEficiencia = (nombreTecnico, soloEstrategicos = false, base = proyectosVista) => {
     const perfil = TECNICOS.find(t => t.nombre === nombreTecnico);
     const esArq = perfil ? perfil.tipo === 'arquitecto' : true;
-    const proyectosBase = soloEstrategicos ? proyectos.filter(p => p.estrategico) : proyectos;
+    const proyectosBase = soloEstrategicos ? base.filter(p => p.estrategico) : base;
     const misProyectos = proyectosBase.filter(p =>
       esArq ? p.nombreArquitecto === nombreTecnico : p.nombreIngeniero === nombreTecnico
     );
@@ -1481,7 +1507,7 @@ function App() {
         </div>
 
         <div className="tv-stats-grid">
-          <div className="tv-stat-box total"><div className="num">{totalProyectos}</div><div className="label">Total</div></div>
+          <div className="tv-stat-box total"><div className="num">{totalProyectos}</div><div className="label">Radicados {anioActual}</div></div>
           <div className="tv-stat-box strat"><div className="num">{proyectosEstrategicos}</div><div className="label">⭐ Estratégicos</div></div>
           <div className="tv-stat-box aprob"><div className="num">{aprobados}</div><div className="label">Aprobados</div></div>
           <div className="tv-stat-box rev"><div className="num">{enEstudio}</div><div className="label">En Revisión</div></div>
@@ -1598,7 +1624,7 @@ function App() {
       <div className="tecnico-selector">
         <style>{STYLES}</style>
         <img src="/logo-curaduria2.png" alt="Curaduría 2 Pereira" style={{ height: 56, margin: '0 auto 12px', display: 'block' }} />
-        <div className="subtitle">Proyectos Estratégicos 2026</div>
+        <div className="subtitle">Proyectos Estratégicos {new Date().getFullYear()}</div>
         <div className="hint">Selecciona un técnico para ver su panorama de proyectos</div>
         <div className="tecnico-list">
           {TECNICOS.map(t => (
@@ -1905,7 +1931,8 @@ function App() {
   // ==============================
   // DASHBOARD PRINCIPAL
   // ==============================
-  const proyectosFiltrados = proyectos.filter(p => {
+  // Al buscar se revisan todos los años; sin búsqueda se listan los del año elegido
+  const proyectosFiltrados = (busqueda ? proyectos : proyectosVista).filter(p => {
     if (!busqueda) return true;
     const b = busqueda.toLowerCase();
     return String(p.radicado).toLowerCase().includes(b) ||
@@ -2033,17 +2060,39 @@ function App() {
         {loading && !['finanzas', 'administrativo'].includes(vistaEfectiva) && <div className="loading">Cargando datos del Excel...</div>}
         {error && !['finanzas', 'administrativo'].includes(vistaEfectiva) && <div className="error-msg">Error: {error}</div>}
 
+        {!loading && !error && ['dashboard', 'estrategicos', 'proyectos', 'tecnicos', 'estadisticas', 'estadisticasEstrategicas'].includes(vistaEfectiva) && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+              <label htmlFor="anio-resultados" style={{ fontSize: 14, fontWeight: 600, color: '#444' }}>Año</label>
+              <select id="anio-resultados" value={anioSel} style={{ padding: '9px 12px', border: '1px solid #e0e0e0', borderRadius: 8, background: 'white', fontSize: 14, fontFamily: 'inherit' }}
+                onChange={(e) => setAnioSel(/^\d+$/.test(e.target.value) ? Number(e.target.value) : e.target.value)}>
+                {aniosDisponibles.map(a => <option key={a} value={a}>{a}</option>)}
+                {activosAnteriores.length > 0 && <option value="anteriores">Activos de años anteriores</option>}
+                {aniosDisponibles.length > 1 && <option value="todos">Todos los años</option>}
+              </select>
+            </div>
+            {vistaEfectiva !== 'estadisticas' && anioSel === anioActual && activosAnteriores.length > 0 && (
+              <div className="info-panel" style={{ marginBottom: 20, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ flex: '1 1 260px', fontSize: 14 }}>
+                  <strong>{activosAnteriores.length} proyectos de años anteriores siguen en curso y están incluidos aquí.</strong> Solo "Total Radicados" y "% Aprobación" cuentan únicamente los radicados en {anioActual}.
+                </span>
+                <button className="btn-radicado" onClick={() => setAnioSel('anteriores')}>Ver solo esos</button>
+              </div>
+            )}
+          </>
+        )}
+
         {!loading && !error && vistaEfectiva === 'dashboard' && (
           <>
             <div className="stats-grid">
-              <div className="stat-card"><h3>Total Radicados 2026</h3><div className="value">{totalProyectos}</div></div>
+              <div className="stat-card"><h3>Total Radicados {etiquetaAnio}</h3><div className="value">{totalProyectos}</div></div>
               <div className="stat-card info"><h3>⭐ Estratégicos</h3><div className="value">{proyectosEstrategicos}</div></div>
               <div className="stat-card info"><h3>En Revisión</h3><div className="value">{enEstudio}</div></div>
               <div className="stat-card success"><h3>Expedidos</h3><div className="value">{aprobados}</div></div>
               <div className="stat-card warning"><h3>Observaciones</h3><div className="value">{observaciones}</div></div>
               <div className="stat-card warning"><h3>Sin L.D.F</h3><div className="value">{sinLDF}</div></div>
-              <div className="stat-card warning"><h3>⚠ Vencidos</h3><div className="value">{vencidos.length}</div></div>
-              <div className="stat-card gray"><h3>🗓 Sin fecha de inicio</h3><div className="value">{sinFechaInicio.length}</div></div>
+              <div className="stat-card warning"><h3>⚠ Vencidos</h3><div className="value">{vencidosAnio.length}</div></div>
+              <div className="stat-card gray"><h3>🗓 Sin fecha de inicio</h3><div className="value">{sinFechaAnio.length}</div></div>
               <div className="stat-card success"><h3>% Aprobación</h3><div className="value">{tasaAprobacion}%</div></div>
               <div className="stat-card"><h3>⏸️ Pendientes</h3><div className="value">{pendientes}</div></div>
               {puedeVer(usuarioActual.rol, 'pagos') && (
@@ -2102,12 +2151,12 @@ function App() {
 
         {!loading && !error && vistaEfectiva === 'estrategicos' && (
           <>
-            <h2 style={{marginBottom:'20px'}}>⭐ Proyectos Estratégicos ({proyectosEstrategicos})</h2>
+            <h2 style={{marginBottom:'20px'}}>⭐ Proyectos Estratégicos {etiquetaAnio} ({proyectosEstrategicos})</h2>
             <div className="table">
               <table>
                 <thead><tr><th>Radicado</th><th>Fecha Rad.</th><th>Estado</th><th>Arquitecto</th><th>Ingeniero</th><th>Máx. Legal</th></tr></thead>
                 <tbody>
-                  {proyectos.filter(p=>p.estrategico).map(p=>{
+                  {proyectosVista.filter(p=>p.estrategico).map(p=>{
                     const estado = getEstadoFlujo(p);
                     const info = ESTADOS_FLUJO[estado];
                     return (
@@ -2262,7 +2311,7 @@ function App() {
         {!loading && !error && vistaEfectiva === 'tecnicos' && (
           <>
             <div style={{display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'20px', flexWrap:'wrap', gap:'15px'}}>
-              <h2>Productividad del Equipo {filtroEstrategicosTecnicos && '⭐ (Solo Estratégicos)'}</h2>
+              <h2>Productividad del Equipo {etiquetaAnio} {filtroEstrategicosTecnicos && '⭐ (Solo Estratégicos)'}</h2>
               <button
                 className={`filter-btn ${filtroEstrategicosTecnicos ? 'active' : ''}`}
                 onClick={() => setFiltroEstrategicosTecnicos(!filtroEstrategicosTecnicos)}
@@ -2327,20 +2376,22 @@ function App() {
 
         {!loading && !error && vistaEfectiva === 'estadisticas' && puedeVer(usuarioActual.rol, 'estadisticas') && (() => {
           // Radicados por fecha de radicación; expedidos por FECHA DE EXPEDICIÓN
-          const anioEstad = new Date().getFullYear();
-          const porMes = Array.from({ length: 12 }, () => ({ radicados: 0, expedidos: 0, desistidos: 0, actas: 0 }));
-          proyectos.forEach(p => {
-            const rad = anioMesDe(p.fechaRadicacion);
-            if (rad && rad.anio === anioEstad) porMes[rad.mes - 1].radicados++;
-            const exp = anioMesDe(p.fechaLicencia);
-            if (exp && exp.anio === anioEstad) porMes[exp.mes - 1].expedidos++;
-            const acta = anioMesDe(p.actaObservaciones);
-            if (acta && acta.anio === anioEstad) porMes[acta.mes - 1].actas++;
-            if (getEstadoFlujo(p) === 'DESISTIDO') {
-              const des = anioMesDe(p.fechaFinalizacion) || rad;
-              if (des && des.anio === anioEstad) porMes[des.mes - 1].desistidos++;
-            }
-          });
+          const anioEstad = typeof anioSel === 'number' ? anioSel : anioActual;
+          const porMes = conteoMensual(proyectos, anioEstad, getEstadoFlujo);
+          const cierre = cierres.find(c => c.anio === anioEstad);
+          const descargarCierre = async () => {
+            try {
+              const r = await fetch(`/api/excel-data?cierre=${anioEstad}`, { headers: { Authorization: `Bearer ${token}` } });
+              const d = await r.json();
+              if (!d.success) throw new Error(d.error);
+              descargarCSV(`Cierre ${anioEstad} - Proyectos.csv`, d.proyectos);
+            } catch (e) { window.alert(`No se pudo descargar el cierre: ${e.message}`); }
+          };
+          const metricasAnio = [['radicados', 'Radicados'], ['expedidos', 'Expedidos'], ['actas', 'Actas notificadas'], ['desistidos', 'Desistidos']].map(([id, nombre]) => ({
+            id, nombre,
+            mensual: (a) => conteoMensual(proyectos, a, getEstadoFlujo).map(m => m[id]),
+            acumulado: (a, corte) => conteoMensual(proyectos, a, getEstadoFlujo, corte).reduce((t, m) => t + m[id], 0)
+          }));
 
           const mesesCortos = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
           const mesesLargos = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
@@ -2356,6 +2407,21 @@ function App() {
           return (
             <>
               <h2 style={{marginBottom:'20px'}}>📊 Estadísticas Mensuales {anioEstad}</h2>
+
+              {cierre ? (
+                <div className="info-panel" style={{ marginBottom: 20 }}>
+                  <strong>Cierre {anioEstad}</strong>, guardado el {new Date(cierre.fecha).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })}: {cierre.radicados} radicados, {cierre.activos} seguían activos.
+                  <div style={{ fontSize: 13, margin: '6px 0 10px' }}>{Object.entries(cierre.porEstado).map(([e, n]) => `${e}: ${n}`).join(' · ')}</div>
+                  <button className="btn-radicado" onClick={descargarCierre}>Descargar el cierre para Excel</button>
+                </div>
+              ) : anioEstad === anioActual && (
+                <div className="info-panel" style={{ marginBottom: 20, fontSize: 13 }}>
+                  El 1 de enero de {anioActual + 1} se guarda automáticamente una copia de cómo terminó {anioActual}.
+                </div>
+              )}
+
+              <ComparativoAnios titulo="Comparar años" anios={aniosDisponibles} metricas={metricasAnio}
+                nota="La plataforma tiene los proyectos radicados desde enero de 2026. Las licencias expedidas en 2026 de proyectos radicados antes no están contadas, así que los expedidos de 2026 pueden salir más bajos de lo real." />
 
               <div className="info-panel" style={{marginBottom:'20px', background:'#e3f2fd', border:'1px solid #90caf9', color:'#1565c0'}}>
                 ℹ️ <strong>Cómo se cuentan los datos</strong><br/>
@@ -2441,20 +2507,20 @@ function App() {
           );
         })()}
         {!loading && !error && vistaEfectiva === 'estadisticasEstrategicas' && puedeVer(usuarioActual.rol, 'estadisticasEstrategicas') && (() => {
-          const proyEstrat = proyectos.filter(p => p.estrategico);
+          const proyEstrat = proyectosVista.filter(p => p.estrategico);
           const totalEstrat = proyEstrat.length;
           const expedEstrat = proyEstrat.filter(p => getEstadoFlujo(p) === 'EXPEDIDO').length;
           const revEstrat = proyEstrat.filter(p => ESTADOS_REVISION.includes(getEstadoFlujo(p))).length;
           const actaEstrat = proyEstrat.filter(p => getEstadoFlujo(p) === 'ACTA_OBS').length;
           const desistEstrat = proyEstrat.filter(p => getEstadoFlujo(p) === 'DESISTIDO').length;
-          const vencEstrat = vencidos.filter(p => p.estrategico).length;
-          const sinFechaEstrat = sinFechaInicio.filter(p => p.estrategico).length;
+          const vencEstrat = vencidosAnio.filter(p => p.estrategico).length;
+          const sinFechaEstrat = sinFechaAnio.filter(p => p.estrategico).length;
           const tasaEstrat = totalEstrat > 0 ? Math.round((expedEstrat / totalEstrat) * 100) : 0;
           const prodEstrategica = productividadEquipo(true);
-          const anioEst = new Date().getFullYear();
+          const anioEst = typeof anioSel === 'number' ? anioSel : anioActual;
           return (
             <>
-              <h2 style={{marginBottom:'20px'}}>⭐ Estadísticas de Proyectos Estratégicos</h2>
+              <h2 style={{marginBottom:'20px'}}>⭐ Estadísticas de Proyectos Estratégicos {etiquetaAnio}</h2>
               <div className="info-panel" style={{marginBottom:'25px'}}>
                 ⭐ <strong>Análisis exclusivo de {totalEstrat} proyectos estratégicos</strong><br/>
                 <span style={{fontSize:'13px'}}>Todos los indicadores mostrados reflejan únicamente los proyectos marcados como estratégicos.</span>
@@ -2561,13 +2627,13 @@ function App() {
                   </tbody>
                 </table>
               </div>
-              <h3 style={{marginBottom:'15px', color:'#333', marginTop:'30px'}}>📈 Radicados vs Expedidos Estratégicos por Mes</h3>
+              <h3 style={{marginBottom:'15px', color:'#333', marginTop:'30px'}}>📈 Radicados vs Expedidos Estratégicos por Mes, {anioEst}</h3>
               <div className="chart-card">
                 <ResponsiveContainer width="100%" height={350}>
                   <BarChart data={(() => {
                     const mesesCortos = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
                     const data = mesesCortos.map(m => ({ mes: m, radicados: 0, expedidos: 0 }));
-                    proyEstrat.forEach(p => {
+                    proyectos.filter(p => p.estrategico).forEach(p => {
                       const rad = anioMesDe(p.fechaRadicacion);
                       if (rad && rad.anio === anioEst) data[rad.mes - 1].radicados++;
                       const exp = anioMesDe(p.fechaLicencia);

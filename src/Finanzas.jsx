@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
-import { Wallet, TrendingUp, TrendingDown, FileText, CheckCircle, Save, Plus, Trash2, Copy, Printer, ArrowUpRight, ArrowDownRight, Minus, Lock, AlertTriangle, Users, Truck, Gift, ClipboardList, X, RefreshCw, Landmark, Activity, Star, Layers, List } from 'lucide-react';
+import { Wallet, TrendingUp, TrendingDown, FileText, CheckCircle, Save, Plus, Trash2, Copy, Printer, ArrowUpRight, ArrowDownRight, Minus, Lock, AlertTriangle, Users, Truck, Gift, ClipboardList, X, RefreshCw, Landmark, Activity, Star, Layers, List, GitCompare } from 'lucide-react';
 import FlujoCaja, { CONFIG_FLUJO_POR_DEFECTO } from './FlujoCaja.jsx';
 import ExpensasProyectos from './ExpensasProyectos.jsx';
 
@@ -1622,8 +1622,8 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
   const [toast, setToast] = useState(null);
 
   // ---------- API ----------
-  const llamarApi = async (metodo, { cuerpo, mes, seccion } = {}) => {
-    const url = seccion ? `/api/finanzas?seccion=${encodeURIComponent(seccion)}` : mes ? `/api/finanzas?mes=${encodeURIComponent(mes)}` : '/api/finanzas';
+  const llamarApi = async (metodo, { cuerpo, mes, seccion, anio } = {}) => {
+    const url = seccion ? `/api/finanzas?seccion=${encodeURIComponent(seccion)}${anio ? `&anio=${anio}` : ''}` : mes ? `/api/finanzas?mes=${encodeURIComponent(mes)}` : '/api/finanzas';
     const r = await fetch(url, {
       method: metodo,
       headers: {
@@ -1796,7 +1796,7 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
 
   const { anio: anioSel, mes: mesSel } = partesMes(clave);
   const enFlujo = pestana === 'flujo';
-  const enExpensas = ['panorama', 'estrategicos', 'noEstrategicos'].includes(pestana);
+  const enExpensas = ['panorama', 'estrategicos', 'noEstrategicos', 'comparativo'].includes(pestana);
   const sinMes = enFlujo || enExpensas; // pestañas que no dependen del mes elegido
 
   // ---------- PANTALLA ----------
@@ -1850,6 +1850,9 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
           <button className={`fin-tab ${pestana === 'noEstrategicos' ? 'active' : ''}`} onClick={() => setPestana('noEstrategicos')}>
             <List size={15} /> No estratégicos
           </button>
+          <button className={`fin-tab ${pestana === 'comparativo' ? 'active' : ''}`} onClick={() => setPestana('comparativo')}>
+            <GitCompare size={15} /> Comparar años
+          </button>
         </div>
 
         <div className="fin-acciones">
@@ -1901,7 +1904,7 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
       )}
 
       {!cargando && !error && enExpensas && (
-        <ExpensasProyectos vista={pestana} informe={{ estilos: STYLES_INFORME, imprimir: imprimirInforme }} llamarApi={llamarApi} avisar={setToast} />
+        <ExpensasProyectos vista={pestana} registrados={Object.fromEntries(Object.entries(meses).map(([k, r]) => [k, calcularMes(r)]))} informe={{ estilos: STYLES_INFORME, imprimir: imprimirInforme }} llamarApi={llamarApi} avisar={setToast} />
       )}
 
       {/* ---------- VISTA PREVIA DEL INFORME ---------- */}

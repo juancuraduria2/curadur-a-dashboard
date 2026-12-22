@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import { leerExpensas, guardarExpensas, cruzarExpensas } from './_lib/expensas.js';
+import { leerCierre } from './_lib/cierre.js';
 import { leerProyectos } from './_lib/excel.js';
 import { leerConfig } from './_lib/tramite.js';
 import { hoyBogota } from './_lib/fechas.js';
@@ -182,6 +183,13 @@ export default async (req, res) => {
     if (req.method === 'GET' && req.query && req.query.seccion === 'expensas') {
       const [expensas, { proyectos }, config] = await Promise.all([leerExpensas(), leerProyectos({ incluirPrivados: true }), leerConfig()]);
       return res.status(200).json({ success: true, ...cruzarExpensas(expensas, proyectos, config, hoyBogota()) });
+    }
+
+    // ---------- EXPENSAS GUARDADAS EN EL CIERRE DE UN AÑO ----------
+    if (req.method === 'GET' && req.query && req.query.seccion === 'cierre') {
+      const filas = await leerCierre(req.query.anio, 'expensas');
+      if (!filas) return res.status(404).json({ success: false, error: 'Ese año aún no tiene cierre' });
+      return res.status(200).json({ success: true, filas });
     }
 
     // ---------- LEER TODOS LOS MESES ----------

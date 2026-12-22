@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import ComparativoAnios from './ComparativoAnios.jsx';
+import { descargarCSV } from './anios.js';
 import CargarExpensas from './CargarExpensas.jsx';
 import InformeCurador, { fechaLarga } from './InformeCurador.jsx';
 import { Star, Copy, Clock, CheckCircle, FileText, AlertTriangle, Printer, X } from 'lucide-react';
@@ -53,8 +55,10 @@ const Indicadores = ({ p }) => (
   </div>
 );
 
+const aniosDeMeses = (meses) => [...new Set(meses.map(m => m.mes.slice(0, 4)))].filter(a => /^\d{4}$/.test(a)).sort().reverse();
+
 // ---------- Panorama: los dos grupos lado a lado ----------
-function Panorama({ datos }) {
+function Panorama({ datos, anio, elegirAnio }) {
   const { estrategicos: e, noEstrategicos: n, total: t } = datos.pronostico;
   const limites = [...new Set(Object.keys(t.porMes))].sort((a, b) => orden(a).localeCompare(orden(b)));
   const cv = (g, k) => (g.porMes[k] ? g.porMes[k].cv : 0);
@@ -64,9 +68,11 @@ function Panorama({ datos }) {
     ['Pagado este mes', e.pagadoEsteMes, n.pagadoEsteMes, t.pagadoEsteMes],
     ['Más adelante (en trámite)', e.enTramite, n.enTramite, t.enTramite]
   ];
+  const anios = aniosDeMeses(datos.meses);
+  const mesesAnio = datos.meses.filter(m => m.mes.startsWith(anio));
   const totalMes = (m) => m.cvEstrategicos + m.cvNoEstrategicos + m.cf + m.cu;
-  const cerrados = suma(datos.meses, 'cvCerrados');
-  const estimados = datos.filas.filter(f => f.mesEstimado).length;
+  const cerrados = suma(mesesAnio, 'cvCerrados');
+  const estimados = datos.filas.filter(f => f.mesEstimado && f.mes.startsWith(anio)).length;
   return (
     <>
       <Indicadores p={t} />
@@ -86,7 +92,12 @@ function Panorama({ datos }) {
         </table></div>
       </div>
       <div className="fin-card">
-        <div className="fin-card-titulo">Expensas por mes de radicación</div>
+        <div className="fin-seccion-cabecera">
+          <div className="fin-card-titulo">Expensas por mes de radicación</div>
+          <select className="fin-select" aria-label="Año de radicación" value={anio} onChange={(ev) => elegirAnio(ev.target.value)}>
+            {anios.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </div>
         <div className="fin-card-sub">
           Lo que se liquida a los proyectos radicados cada mes, no lo que ya se recaudó.
           {cerrados > 0 && ` No incluye ${pesos(cerrados)} de CV de proyectos desistidos o negados.`}
@@ -97,7 +108,7 @@ function Panorama({ datos }) {
             <th>Mes</th><th className="num">Radicados</th><th className="num">CV estratégicos</th><th className="num">CV no estratégicos</th><th className="num">Cargo fijo</th><th className="num">Cargo único</th><th className="num">Total</th>
           </tr></thead>
           <tbody>
-            {datos.meses.map(m => (
+            {mesesAnio.map(m => (
               <tr key={m.mes}>
                 <td>{nombreMes(m.mes)}</td><td className="num">{m.radicados}</td>
                 <td className="num">{pesos(m.cvEstrategicos)}</td><td className="num">{pesos(m.cvNoEstrategicos)}</td>
@@ -105,10 +116,10 @@ function Panorama({ datos }) {
               </tr>
             ))}
             <tr className="total">
-              <td>Total</td><td className="num">{suma(datos.meses, 'radicados')}</td>
-              <td className="num">{pesos(suma(datos.meses, 'cvEstrategicos'))}</td><td className="num">{pesos(suma(datos.meses, 'cvNoEstrategicos'))}</td>
-              <td className="num">{pesos(suma(datos.meses, 'cf'))}</td><td className="num">{pesos(suma(datos.meses, 'cu'))}</td>
-              <td className="num">{pesos(datos.meses.reduce((s, m) => s + totalMes(m), 0))}</td>
+              <td>Total</td><td className="num">{suma(mesesAnio, 'radicados')}</td>
+              <td className="num">{pesos(suma(mesesAnio, 'cvEstrategicos'))}</td><td className="num">{pesos(suma(mesesAnio, 'cvNoEstrategicos'))}</td>
+              <td className="num">{pesos(suma(mesesAnio, 'cf'))}</td><td className="num">{pesos(suma(mesesAnio, 'cu'))}</td>
+              <td className="num">{pesos(mesesAnio.reduce((s, m) => s + totalMes(m), 0))}</td>
             </tr>
           </tbody>
         </table></div>
@@ -124,7 +135,7 @@ function Grupo({ datos, estrategicos, avisar }) {
   const filas = datos.filas.filter(f => f.estrategico === estrategicos);
   const p = estrategicos ? datos.pronostico.estrategicos : datos.pronostico.noEstrategicos;
   const mesesCarga = [...new Set(filas.map(f => f.mes))].sort().reverse();
-  const delMes = mesCarga ? filas.filter(f => f.mes === mesCarga) : filas;
+  const delMes = mesCarga ? filas.filter(f => f.mes.startsWith(mesCarga)) : filas;
   const visibles = filtro === 'todos' ? delMes : delMes.filter(f => f.situacion === filtro);
   const grupos = Object.entries(p.porMes).sort(([a], [b]) => orden(a).localeCompare(orden(b)));
 
@@ -160,6 +171,7 @@ function Grupo({ datos, estrategicos, avisar }) {
           <div className="fin-selectores">
             <select className="fin-select" aria-label="Mes de radicación" value={mesCarga} onChange={(ev) => setMesCarga(ev.target.value)}>
               <option value="">Todos los meses</option>
+              {[...new Set(mesesCarga.map(m => m.slice(0, 4)))].filter(a => /^\d{4}$/.test(a)).map(a => <option key={a} value={a}>Radicados en {a}</option>)}
               {mesesCarga.map(m => <option key={m} value={m}>Radicados en {nombreMes(m)}</option>)}
             </select>
             <button className="fin-btn fin-btn-oscuro" onClick={copiar} disabled={!visibles.length}><Copy size={15} /> Copiar radicados</button>
@@ -199,7 +211,45 @@ function Grupo({ datos, estrategicos, avisar }) {
   );
 }
 
-export default function ExpensasProyectos({ vista, llamarApi, avisar, informe }) {
+// ---------- Comparativo de años ----------
+function Comparativo({ datos, registrados, llamarApi, avisar }) {
+  const mensual = (valor) => (anio) => Array.from({ length: 12 }, (_, i) => valor(`${anio}-${String(i + 1).padStart(2, '0')}`));
+  const expensas = Object.fromEntries(datos.meses.map(m => [m.mes, m]));
+  const deExpensas = (f) => mensual(k => (expensas[k] ? f(expensas[k]) : null));
+  const deRegistro = (campo) => mensual(k => (registrados[k] ? registrados[k][campo] : null));
+  const anios = (claves) => [...new Set(claves.map(k => Number(k.slice(0, 4))).filter(Boolean))].sort((a, b) => b - a);
+  const aniosRegistro = anios(Object.keys(registrados));
+  const anioActual = Number(datos.hoy.slice(0, 4));
+
+  const descargar = async (anio) => {
+    try {
+      const r = await llamarApi('GET', { seccion: 'cierre', anio });
+      descargarCSV(`Cierre ${anio} - Expensas.csv`, r.filas);
+    } catch (e) { avisar({ texto: `No se pudo descargar: ${e.message}`, tipo: 'error' }); }
+  };
+
+  return (
+    <>
+      <ComparativoAnios titulo="Expensas de los proyectos radicados" anios={anios(datos.meses.map(m => m.mes))} formato={pesos}
+        nota="Lo liquidado a los proyectos radicados cada mes, no lo recaudado. No incluye el cargo variable de desistidos o negados."
+        metricas={[
+          { id: 'total', nombre: 'Total liquidado', mensual: deExpensas(m => m.cvEstrategicos + m.cvNoEstrategicos + m.cf + m.cu) },
+          { id: 'estrategicos', nombre: 'CV estratégicos', mensual: deExpensas(m => m.cvEstrategicos) },
+          { id: 'noEstrategicos', nombre: 'CV no estratégicos', mensual: deExpensas(m => m.cvNoEstrategicos) }
+        ]} />
+      {aniosRegistro.length > 0 && (
+        <ComparativoAnios titulo="Ingresos, gastos y utilidad" anios={aniosRegistro} formato={pesos} nota="Según lo guardado en Registrar mes."
+          metricas={[['ingresos', 'Ingresos'], ['gastos', 'Gastos totales'], ['utilidad', 'Utilidad neta']].map(([id, nombre]) => ({ id, nombre, mensual: deRegistro(id) }))} />
+      )}
+      {Array.from({ length: Math.max(0, anioActual - 2026) }, (_, i) => anioActual - 1 - i).map(a => (
+        <div key={a}><button className="fin-btn fin-btn-secundario" onClick={() => descargar(a)}>Descargar expensas al cierre de {a}</button></div>
+      ))}
+    </>
+  );
+}
+
+export default function ExpensasProyectos({ vista, llamarApi, avisar, informe, registrados }) {
+  const [anioElegido, setAnioElegido] = useState(null);
   const [verInforme, setVerInforme] = useState(false);
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -233,6 +283,12 @@ export default function ExpensasProyectos({ vista, llamarApi, avisar, informe })
     );
   }
 
+  const aniosExpensas = aniosDeMeses(datos.meses);
+  const anio = anioElegido || aniosExpensas[0] || datos.hoy.slice(0, 4);
+  if (vista === 'comparativo') {
+    return <Comparativo datos={datos} registrados={registrados} llamarApi={llamarApi} avisar={avisar} />;
+  }
+
   const imprimir = () => {
     if (!informe.imprimir(`Informe de Ingresos por Proyecto - Curaduría Urbana 2 Pereira - ${datos.hoy}`)) {
       avisar({ texto: 'El navegador bloqueó la ventana. Permite ventanas emergentes para este sitio.', tipo: 'error' });
@@ -260,7 +316,7 @@ export default function ExpensasProyectos({ vista, llamarApi, avisar, informe })
           </div>
           <div className="fin-overlay-hoja" style={{ overflowX: 'auto' }} onClick={(e) => e.stopPropagation()}>
             <style>{informe.estilos}</style>
-            <div style={{ minWidth: 640 }}><InformeCurador datos={datos} /></div>
+            <div style={{ minWidth: 640 }}><InformeCurador datos={datos} anio={anio} /></div>
           </div>
         </div>
       )}
@@ -276,7 +332,7 @@ export default function ExpensasProyectos({ vista, llamarApi, avisar, informe })
         </div>
       )}
       {vista === 'panorama'
-        ? <Panorama datos={datos} />
+        ? <Panorama datos={datos} anio={anio} elegirAnio={setAnioElegido} />
         : <Grupo key={vista} datos={datos} estrategicos={vista === 'estrategicos'} avisar={avisar} />}
     </>
   );

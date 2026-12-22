@@ -5,6 +5,7 @@ import { lineaDeTiempo, leerBitacora } from './_lib/historial.js';
 import { descargarResolucion } from './_lib/resoluciones.js';
 import { leerProyectos } from './_lib/excel.js';
 import { redis, leerJSON } from './_lib/redis.js';
+import { leerExpensas, guardarExpensas, cruzarExpensas } from './_lib/expensas.js';
 import { hoyBogota, habilesEntre, fechaExcel } from './_lib/fechas.js';
 import {
   leerConfig, leerDocumentos, leerDesistimientos, columnasDisponiblesDe, resumenProyecto,
@@ -18,7 +19,7 @@ import {
 //   https://curadur-a-dashboard.vercel.app/mcp/<MCP_TOKEN>
 // El token (variable de entorno MCP_TOKEN) es la llave: quien tenga la URL ve los datos.
 // No cambia el Excel ni envía correos. Lo único que guarda son los informes que se
-// comparten por WhatsApp (página /informe/<id>).
+// comparten por WhatsApp (página /informe/<id>) y las expensas de proyectos estratégicos.
 
 const SERVIDOR = { name: 'curaduria2-pereira', version: '1.0.0' };
 const VERSIONES = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -428,6 +429,41 @@ const HERRAMIENTAS = [
     }
   },
   {
+    name: 'expensas_estrategicos',
+    description: 'CONFIDENCIAL (solo Juan y el Curador; no incluir en informes para técnicos): expensas CV y CF de los proyectos estratégicos (cargo variable, CV, de 5 millones o más), su estado actual y el pronóstico de ingresos según los que están en Pagos. El pronóstico suma solo CV.',
+    inputSchema: { type: 'object', properties: {} },
+    async run() {
+      const [expensas, ctx] = await Promise.all([leerExpensas(), cargar()]);
+      return cruzarExpensas(expensas, ctx.excel.proyectos, ctx.config, ctx.hoy);
+    }
+  },
+  {
+    name: 'guardar_expensas',
+    description: 'Guarda las expensas del Excel mensual que entrega Juan. Enviar TODAS las filas del mes con el radicado escrito como en la plataforma (p. ej. 260381) y los valores en pesos: se guardan solo las de CV de 5 millones o más (el CF no cuenta para el mínimo), y se devuelve la lista de radicados estratégicos (sin valores) para pasarla a seguimiento. Volver a enviar un radicado reemplaza su valor. Usar solo cuando Juan entregue el archivo.',
+    escribe: true,
+    inputSchema: {
+      type: 'object',
+      required: ['mes', 'filas'],
+      properties: {
+        mes: { type: 'string', description: 'Mes del Excel, AAAA-MM' },
+        filas: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['radicado', 'cv', 'cf'],
+            properties: { radicado: { type: 'string' }, cv: { type: 'number', description: 'Cargo variable en pesos' }, cf: { type: 'number', description: 'Cargo fijo en pesos' } }
+          }
+        }
+      }
+    },
+    async run(a = {}) {
+      const ctx = await cargar();
+      const r = await guardarExpensas(a.mes, a.filas);
+      const existentes = new Set(ctx.excel.proyectos.map(p => normalizarRadicado(p.radicado)));
+      return { ...r, noEstanEnSeguimiento: r.estrategicos.filter(x => !existentes.has(x)) };
+    }
+  },
+  {
     name: 'configuracion_y_columnas',
     description: 'Reglas de plazos configuradas (días de LDF, valla, acta, ampliación, pagos, máxima legal, avisos) y qué columna del Excel "Seguimiento Proyectos" corresponde a cada campo. Útil para explicar de dónde sale cada dato.',
     inputSchema: { type: 'object', properties: {} },
@@ -457,7 +493,7 @@ async function atender(m) {
   }
   if (method === 'ping') return ok({});
   if (method === 'tools/list') {
-    return ok({ tools: HERRAMIENTAS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: name !== 'preparar_whatsapp' } })) });
+    return ok({ tools: HERRAMIENTAS.map(({ name, description, inputSchema, escribe }) => ({ name, description, inputSchema, annotations: { readOnlyHint: name !== 'preparar_whatsapp' && !escribe } })) });
   }
   if (method === 'tools/call') {
     const h = HERRAMIENTAS.find(x => x.name === params.name);

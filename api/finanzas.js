@@ -1,4 +1,8 @@
 import jwt from 'jsonwebtoken';
+import { leerExpensas, cruzarExpensas } from './_lib/expensas.js';
+import { leerProyectos } from './_lib/excel.js';
+import { leerConfig } from './_lib/tramite.js';
+import { hoyBogota } from './_lib/fechas.js';
 
 // ============================================
 // MÓDULO INGRESOS Y FINANZAS — API
@@ -7,6 +11,7 @@ import jwt from 'jsonwebtoken';
 // Almacenamiento: Upstash Redis vía REST (sin dependencias nuevas).
 //
 // GET    /api/finanzas            → todos los meses + configuración
+// GET    /api/finanzas?seccion=expensas → proyectos estratégicos con CV, CF y pronóstico
 // POST   /api/finanzas            → guarda un mes  { mes: 'AAAA-MM', datos: {...} }
 //                                   o la configuración { config: {...} }
 // DELETE /api/finanzas?mes=AAAA-MM → elimina un mes
@@ -172,6 +177,12 @@ export default async (req, res) => {
   }
 
   try {
+    // ---------- EXPENSAS DE PROYECTOS ESTRATÉGICOS ----------
+    if (req.method === 'GET' && req.query && req.query.seccion === 'expensas') {
+      const [expensas, { proyectos }, config] = await Promise.all([leerExpensas(), leerProyectos(), leerConfig()]);
+      return res.status(200).json({ success: true, ...cruzarExpensas(expensas, proyectos, config, hoyBogota()) });
+    }
+
     // ---------- LEER TODOS LOS MESES ----------
     if (req.method === 'GET') {
       const meses = (await redis(['SMEMBERS', CLAVE_INDICE])) || [];

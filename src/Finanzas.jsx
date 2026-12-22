@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
-import { Wallet, TrendingUp, TrendingDown, FileText, CheckCircle, Save, Plus, Trash2, Copy, Printer, ArrowUpRight, ArrowDownRight, Minus, Lock, AlertTriangle, Users, Truck, Gift, ClipboardList, X, RefreshCw, Landmark, Activity } from 'lucide-react';
+import { Wallet, TrendingUp, TrendingDown, FileText, CheckCircle, Save, Plus, Trash2, Copy, Printer, ArrowUpRight, ArrowDownRight, Minus, Lock, AlertTriangle, Users, Truck, Gift, ClipboardList, X, RefreshCw, Landmark, Activity, Star } from 'lucide-react';
 import FlujoCaja, { CONFIG_FLUJO_POR_DEFECTO } from './FlujoCaja.jsx';
+import Estrategicos from './Estrategicos.jsx';
 
 // ============================================
 // MÓDULO INGRESOS Y FINANZAS
@@ -1621,8 +1622,8 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
   const [toast, setToast] = useState(null);
 
   // ---------- API ----------
-  const llamarApi = async (metodo, { cuerpo, mes } = {}) => {
-    const url = mes ? `/api/finanzas?mes=${encodeURIComponent(mes)}` : '/api/finanzas';
+  const llamarApi = async (metodo, { cuerpo, mes, seccion } = {}) => {
+    const url = seccion ? `/api/finanzas?seccion=${encodeURIComponent(seccion)}` : mes ? `/api/finanzas?mes=${encodeURIComponent(mes)}` : '/api/finanzas';
     const r = await fetch(url, {
       method: metodo,
       headers: {
@@ -1795,6 +1796,8 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
 
   const { anio: anioSel, mes: mesSel } = partesMes(clave);
   const enFlujo = pestana === 'flujo';
+  const enEstrategicos = pestana === 'estrategicos';
+  const sinMes = enFlujo || enEstrategicos; // pestañas que no dependen del mes elegido
 
   // ---------- PANTALLA ----------
   return (
@@ -1805,7 +1808,9 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
         <div>
           <div className="fin-titulo"><Wallet size={24} color={COLORES.rojo} /> Ingresos y Finanzas</div>
           <div className="fin-subtitulo">
-            {enFlujo
+            {enEstrategicos
+              ? 'Expensas de proyectos estratégicos y pronóstico de ingresos'
+              : enFlujo
               ? 'Flujo de caja, provisiones de impuestos y proyección a doce meses'
               : `Informe mensual de ingresos, gastos, impuestos y utilidad · ${nombreMes(clave)}`}
           </div>
@@ -1815,12 +1820,12 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
 
       <div className="fin-barra">
         <div className="fin-selectores">
-          <select className="fin-select" value={mesSel} onChange={(e) => cambiarMes(claveMes(anioSel, Number(e.target.value)))} disabled={enFlujo}>
+          <select className="fin-select" value={mesSel} onChange={(e) => cambiarMes(claveMes(anioSel, Number(e.target.value)))} disabled={sinMes}>
             {MESES.map((m, i) => (
               <option key={m} value={i + 1}>{m}{meses[claveMes(anioSel, i + 1)] ? '  ●' : ''}</option>
             ))}
           </select>
-          <select className="fin-select" value={anioSel} onChange={(e) => cambiarMes(claveMes(Number(e.target.value), mesSel))} disabled={enFlujo}>
+          <select className="fin-select" value={anioSel} onChange={(e) => cambiarMes(claveMes(Number(e.target.value), mesSel))} disabled={sinMes}>
             {ANIOS.map(a => <option key={a} value={a}>{a}</option>)}
           </select>
           <button className="fin-btn-icono" title="Actualizar datos" onClick={actualizarDatos}><RefreshCw size={16} /></button>
@@ -1836,10 +1841,13 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
           <button className={`fin-tab ${pestana === 'flujo' ? 'active' : ''}`} onClick={() => setPestana('flujo')}>
             <Activity size={15} /> Flujo de caja
           </button>
+          <button className={`fin-tab ${enEstrategicos ? 'active' : ''}`} onClick={() => setPestana('estrategicos')}>
+            <Star size={15} /> Estratégicos
+          </button>
         </div>
 
         <div className="fin-acciones">
-          {!enFlujo && (
+          {!sinMes && (
             <button className="fin-btn fin-btn-oscuro" onClick={abrirInforme} disabled={!meses[clave]}
               title={meses[clave] ? '' : 'Primero registra y guarda este mes'}>
               <Printer size={16} /> Generar Informe para Junta
@@ -1884,6 +1892,10 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
           config={configFlujo}
           onGuardarConfig={guardarConfigFlujo}
         />
+      )}
+
+      {!cargando && !error && enEstrategicos && (
+        <Estrategicos llamarApi={llamarApi} avisar={setToast} />
       )}
 
       {/* ---------- VISTA PREVIA DEL INFORME ---------- */}

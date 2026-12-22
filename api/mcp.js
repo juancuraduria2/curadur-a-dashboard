@@ -19,7 +19,7 @@ import {
 //   https://curadur-a-dashboard.vercel.app/mcp/<MCP_TOKEN>
 // El token (variable de entorno MCP_TOKEN) es la llave: quien tenga la URL ve los datos.
 // No cambia el Excel ni envía correos. Lo único que guarda son los informes que se
-// comparten por WhatsApp (página /informe/<id>) y las expensas de proyectos estratégicos.
+// comparten por WhatsApp (página /informe/<id>) y las expensas por proyecto.
 
 const SERVIDOR = { name: 'curaduria2-pereira', version: '1.0.0' };
 const VERSIONES = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -429,8 +429,8 @@ const HERRAMIENTAS = [
     }
   },
   {
-    name: 'expensas_estrategicos',
-    description: 'CONFIDENCIAL (solo Juan y el Curador; no incluir en informes para técnicos): expensas CV y CF de los proyectos estratégicos (cargo variable, CV, de 5 millones o más), su estado actual y el pronóstico de ingresos según los que están en Pagos. El pronóstico suma solo CV.',
+    name: 'expensas_proyectos',
+    description: 'CONFIDENCIAL (solo Juan y el Curador; no incluir en informes para técnicos): expensas de cada proyecto (cargo variable CV, fijo CF y único CU), separadas en estratégicos (CV de 5 millones o más) y no estratégicos, con su estado actual, el pronóstico de ingresos según los que están en Pagos (solo CV) y las expensas liquidadas por mes.',
     inputSchema: { type: 'object', properties: {} },
     async run() {
       const [expensas, ctx] = await Promise.all([leerExpensas(), cargar()]);
@@ -439,7 +439,7 @@ const HERRAMIENTAS = [
   },
   {
     name: 'guardar_expensas',
-    description: 'Guarda las expensas del Excel mensual que entrega Juan. Enviar TODAS las filas del mes con el radicado escrito como en la plataforma (p. ej. 260381) y los valores en pesos: se guardan solo las de CV de 5 millones o más (el CF no cuenta para el mínimo), y se devuelve la lista de radicados estratégicos (sin valores) para pasarla a seguimiento. Volver a enviar un radicado reemplaza su valor. Usar solo cuando Juan entregue el archivo.',
+    description: 'Guarda las expensas del Excel mensual que entrega Juan. Enviar TODAS las filas del mes con el radicado escrito como en la plataforma (p. ej. 260381) y los valores en pesos. Devuelve la lista de radicados estratégicos (CV de 5 millones o más, sin valores) para pasarla a seguimiento. Volver a enviar un radicado reemplaza sus valores. Usar solo cuando Juan entregue el archivo.',
     escribe: true,
     inputSchema: {
       type: 'object',
@@ -451,7 +451,7 @@ const HERRAMIENTAS = [
           items: {
             type: 'object',
             required: ['radicado', 'cv', 'cf'],
-            properties: { radicado: { type: 'string' }, cv: { type: 'number', description: 'Cargo variable en pesos' }, cf: { type: 'number', description: 'Cargo fijo en pesos' } }
+            properties: { radicado: { type: 'string' }, cv: { type: 'number', description: 'Cargo variable en pesos' }, cf: { type: 'number', description: 'Cargo fijo en pesos' }, cu: { type: 'number', description: 'Cargo único en pesos' }, tramite: { type: 'string', description: 'Tipo de trámite' } }
           }
         }
       }

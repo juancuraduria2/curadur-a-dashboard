@@ -32,8 +32,7 @@ export default function CargarExpensas({ llamarApi, avisar, minimo, onGuardado }
   const input = <input ref={entrada} type="file" accept=".xlsx" onChange={elegir} style={{ display: 'none' }} />;
   if (!archivo) return <div>{input}{boton}</div>;
 
-  // Solo se pregunta por los repetidos que serían estratégicos al sumarlos
-  const dudosos = archivo.grupos.filter(g => g.cobros.length > 1 && g.cobros.reduce((s, c) => s + c.cv, 0) >= minimo);
+  const dudosos = archivo.grupos.filter(g => g.cobros.length > 1);
   const pendientes = dudosos.some(g => !respuestas[g.radicado]);
   const filas = unificar(archivo.grupos, (r) => respuestas[r] === 'suma');
   const estrategicos = filas.filter(f => f.cv >= minimo);
@@ -44,7 +43,7 @@ export default function CargarExpensas({ llamarApi, avisar, minimo, onGuardado }
       const mes = `${periodo.anio}-${String(periodo.mes).padStart(2, '0')}`;
       const r = await llamarApi('POST', { cuerpo: { expensas: { mes, filas } } });
       setArchivo(null);
-      avisar({ texto: `${r.estrategicos.length} proyectos estratégicos guardados`, tipo: 'ok' });
+      avisar({ texto: `Guardados ${r.estrategicos.length} estratégicos y ${r.recibidos - r.estrategicos.length} no estratégicos`, tipo: 'ok' });
       onGuardado();
     } catch (err) { avisar({ texto: `No se pudo guardar: ${err.message}`, tipo: 'error' }); }
     finally { setGuardando(false); }
@@ -55,12 +54,12 @@ export default function CargarExpensas({ llamarApi, avisar, minimo, onGuardado }
       {input}
       <div className="fin-card-titulo">{archivo.nombre}</div>
       <div className="fin-card-sub">
-        {archivo.grupos.length} radicados leídos · <strong>{estrategicos.length} estratégicos</strong> con cargo variable de {pesos(minimo)} o más
+        {archivo.grupos.length} radicados leídos · <strong>{estrategicos.length} estratégicos</strong> (cargo variable de {pesos(minimo)} o más) · {filas.length - estrategicos.length} no estratégicos
       </div>
       {dudosos.map(g => (
         <div className="fin-aviso alerta" key={g.radicado} style={{ marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <span style={{ flex: '1 1 240px' }}>
-            El <strong>{g.radicado}</strong> sale {g.cobros.length} veces (CV {g.cobros.map(c => pesos(c.cv)).join(' y ')}). ¿Son cobros distintos?
+            El <strong>{g.radicado}</strong> sale {g.cobros.length} veces ({g.cobros.map(c => pesos(c.cv + c.cf + c.cu)).join(' y ')}). ¿Son cobros distintos?
           </span>
           {[['suma', 'Sí, sumarlos'], ['uno', 'No, contar uno']].map(([v, t]) => (
             <button key={v} className={`fin-btn ${respuestas[g.radicado] === v ? 'fin-btn-oscuro' : 'fin-btn-secundario'}`}

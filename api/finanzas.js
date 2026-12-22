@@ -11,7 +11,7 @@ import { hoyBogota } from './_lib/fechas.js';
 // Almacenamiento: Upstash Redis vía REST (sin dependencias nuevas).
 //
 // GET    /api/finanzas            → todos los meses + configuración
-// GET    /api/finanzas?seccion=expensas → proyectos estratégicos con CV, CF y pronóstico
+// GET    /api/finanzas?seccion=expensas → expensas por proyecto y pronóstico
 // POST   /api/finanzas            → guarda un mes  { mes: 'AAAA-MM', datos: {...} }
 //                                   o la configuración { config: {...} }
 //                                   o las expensas del mes { expensas: { mes, filas } }
@@ -178,7 +178,7 @@ export default async (req, res) => {
   }
 
   try {
-    // ---------- EXPENSAS DE PROYECTOS ESTRATÉGICOS ----------
+    // ---------- EXPENSAS POR PROYECTO ----------
     if (req.method === 'GET' && req.query && req.query.seccion === 'expensas') {
       const [expensas, { proyectos }, config] = await Promise.all([leerExpensas(), leerProyectos(), leerConfig()]);
       return res.status(200).json({ success: true, ...cruzarExpensas(expensas, proyectos, config, hoyBogota()) });
@@ -221,7 +221,7 @@ export default async (req, res) => {
         return res.status(200).json({ success: true, config });
       }
 
-      // Guardar las expensas del Excel mensual (solo quedan las estratégicas)
+      // Guardar las expensas del Excel mensual (estratégicos y no estratégicos)
       if (body.expensas) {
         try {
           return res.status(200).json({ success: true, ...(await guardarExpensas(body.expensas.mes, body.expensas.filas)) });

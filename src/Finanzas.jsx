@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
-import { Wallet, TrendingUp, TrendingDown, FileText, CheckCircle, Save, Plus, Trash2, Copy, Printer, ArrowUpRight, ArrowDownRight, Minus, Lock, AlertTriangle, Users, Truck, Gift, ClipboardList, X, RefreshCw, Landmark, Activity, Star } from 'lucide-react';
+import { Wallet, TrendingUp, TrendingDown, FileText, CheckCircle, Save, Plus, Trash2, Copy, Printer, ArrowUpRight, ArrowDownRight, Minus, Lock, AlertTriangle, Users, Truck, Gift, ClipboardList, X, RefreshCw, Landmark, Activity, Star, Layers, List } from 'lucide-react';
 import FlujoCaja, { CONFIG_FLUJO_POR_DEFECTO } from './FlujoCaja.jsx';
-import Estrategicos from './Estrategicos.jsx';
+import ExpensasProyectos from './ExpensasProyectos.jsx';
 
 // ============================================
 // MÓDULO INGRESOS Y FINANZAS
@@ -1796,8 +1796,8 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
 
   const { anio: anioSel, mes: mesSel } = partesMes(clave);
   const enFlujo = pestana === 'flujo';
-  const enEstrategicos = pestana === 'estrategicos';
-  const sinMes = enFlujo || enEstrategicos; // pestañas que no dependen del mes elegido
+  const enExpensas = ['panorama', 'estrategicos', 'noEstrategicos'].includes(pestana);
+  const sinMes = enFlujo || enExpensas; // pestañas que no dependen del mes elegido
 
   // ---------- PANTALLA ----------
   return (
@@ -1808,8 +1808,8 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
         <div>
           <div className="fin-titulo"><Wallet size={24} color={COLORES.rojo} /> Ingresos y Finanzas</div>
           <div className="fin-subtitulo">
-            {enEstrategicos
-              ? 'Expensas de proyectos estratégicos y pronóstico de ingresos'
+            {enExpensas
+              ? 'Ingresos por proyecto, según el Excel mensual de radicaciones'
               : enFlujo
               ? 'Flujo de caja, provisiones de impuestos y proyección a doce meses'
               : `Informe mensual de ingresos, gastos, impuestos y utilidad · ${nombreMes(clave)}`}
@@ -1841,8 +1841,14 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
           <button className={`fin-tab ${pestana === 'flujo' ? 'active' : ''}`} onClick={() => setPestana('flujo')}>
             <Activity size={15} /> Flujo de caja
           </button>
-          <button className={`fin-tab ${enEstrategicos ? 'active' : ''}`} onClick={() => setPestana('estrategicos')}>
+          <button className={`fin-tab ${pestana === 'panorama' ? 'active' : ''}`} onClick={() => setPestana('panorama')}>
+            <Layers size={15} /> Panorama
+          </button>
+          <button className={`fin-tab ${pestana === 'estrategicos' ? 'active' : ''}`} onClick={() => setPestana('estrategicos')}>
             <Star size={15} /> Estratégicos
+          </button>
+          <button className={`fin-tab ${pestana === 'noEstrategicos' ? 'active' : ''}`} onClick={() => setPestana('noEstrategicos')}>
+            <List size={15} /> No estratégicos
           </button>
         </div>
 
@@ -1894,8 +1900,8 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
         />
       )}
 
-      {!cargando && !error && enEstrategicos && (
-        <Estrategicos llamarApi={llamarApi} avisar={setToast} />
+      {!cargando && !error && enExpensas && (
+        <ExpensasProyectos vista={pestana} llamarApi={llamarApi} avisar={setToast} />
       )}
 
       {/* ---------- VISTA PREVIA DEL INFORME ---------- */}

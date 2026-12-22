@@ -51,7 +51,7 @@ export default function InformeCurador({ datos }) {
 
   return (
     <div id="fin-informe-contenido" className="inf-doc">
-      <style>{'.inf-doc .inf-tabla td { padding: 4px 8px; }'}</style>
+      <style>{'.inf-doc .inf-tabla td { padding: 4px 8px; } .inf-doc .inf-seccion { margin-bottom: 14px; } .inf-doc .inf-parrafo { margin: 0 0 4px; } .inf-doc .inf-pie { margin-top: 10px; break-before: avoid; } .inf-doc .inf-cabecera { padding-bottom: 10px; margin-bottom: 14px; }'}</style>
       <div className="inf-cabecera">
         <div className="inf-marca">
           <img src={`${window.location.origin}/logo-curaduria2.png`} alt="Curaduría Urbana N.° 2 de Pereira" style={{ height: 52 }} />

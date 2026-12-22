@@ -12,7 +12,7 @@ import { Star, Copy, Clock, CheckCircle, FileText, AlertTriangle } from 'lucide-
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const pesos = (n) => `$ ${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
 const fecha = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : '—');
-const nombreMes = (k) => `${MESES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`;
+const nombreMes = (k) => (k === 'sinMes' ? 'sin mes' : `${MESES[Number(k.slice(5, 7)) - 1]} ${k.slice(0, 4)}`);
 const etiquetaGrupo = (k) => (k === 'vencidos' ? 'Plazo ya vencido' : k === 'sinFecha' ? 'Sin fecha límite' : `Vence en ${nombreMes(k)}`);
 const orden = (k) => (k === 'vencidos' ? '0' : k === 'sinFecha' ? '9999' : k);
 const suma = (lista, campo) => lista.reduce((s, x) => s + (x[campo] || 0), 0);
@@ -65,6 +65,7 @@ function Panorama({ datos }) {
   ];
   const totalMes = (m) => m.cvEstrategicos + m.cvNoEstrategicos + m.cf + m.cu;
   const cerrados = suma(datos.meses, 'cvCerrados');
+  const estimados = datos.filas.filter(f => f.mesEstimado).length;
   return (
     <>
       <Indicadores p={t} />
@@ -88,6 +89,7 @@ function Panorama({ datos }) {
         <div className="fin-card-sub">
           Lo que se liquida a los proyectos radicados cada mes, no lo que ya se recaudó.
           {cerrados > 0 && ` No incluye ${pesos(cerrados)} de CV de proyectos desistidos o negados.`}
+          {estimados > 0 && ` ${estimados} radicados sin fecha en seguimiento, casi todos conceptos, se ubicaron por su número consecutivo y pueden quedar en el mes vecino.`}
         </div>
         <div className="fin-tabla"><table style={{ minWidth: 820 }}>
           <thead><tr>
@@ -155,9 +157,9 @@ function Grupo({ datos, estrategicos, avisar }) {
             ))}
           </div>
           <div className="fin-selectores">
-            <select className="fin-select" aria-label="Mes del Excel" value={mesCarga} onChange={(ev) => setMesCarga(ev.target.value)}>
+            <select className="fin-select" aria-label="Mes de radicación" value={mesCarga} onChange={(ev) => setMesCarga(ev.target.value)}>
               <option value="">Todos los meses</option>
-              {mesesCarga.map(m => <option key={m} value={m}>Excel de {nombreMes(m)}</option>)}
+              {mesesCarga.map(m => <option key={m} value={m}>Radicados en {nombreMes(m)}</option>)}
             </select>
             <button className="fin-btn fin-btn-oscuro" onClick={copiar} disabled={!visibles.length}><Copy size={15} /> Copiar radicados</button>
           </div>
@@ -223,7 +225,7 @@ export default function ExpensasProyectos({ vista, llamarApi, avisar }) {
       <div className="fin-vacio">
         <Star size={40} color="#ccc" />
         <h3>Aún no hay expensas cargadas</h3>
-        <p>Sube el Excel de radicaciones del mes. Los proyectos con cargo variable de {pesos(datos.minimo)} o más quedan como estratégicos.</p>
+        <p>Sube el Excel de radicaciones, de uno o varios meses. Los proyectos con cargo variable de {pesos(datos.minimo)} o más quedan como estratégicos.</p>
         {subir}
       </div>
     );

@@ -24,11 +24,13 @@ export async function leerExpensas() {
   return lista;
 }
 
-// Guarda todas las filas del mes; enviar de nuevo un radicado reemplaza sus valores.
+// Guarda todas las filas del Excel, que puede traer varios meses; enviar de nuevo un radicado reemplaza sus valores.
 // Si alguna fila es inválida o está repetida no se guarda nada.
+// "mes" es opcional: solo se usa si el proyecto no tiene fecha en seguimiento.
 export async function guardarExpensas(mes, filas) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(mes || ''))) throw new Error('Mes inválido (formato AAAA-MM)');
-  if (!Array.isArray(filas) || !filas.length || filas.length > 1000) throw new Error('Se esperan entre 1 y 1000 filas');
+  if (mes && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(mes))) throw new Error('Mes inválido (formato AAAA-MM)');
+  if (!Array.isArray(filas) || !filas.length || filas.length > 5000) throw new Error('Se esperan entre 1 y 5000 filas');
+  const mesPrevio = new Map((await leerExpensas()).map(e => [e.radicado, e.mes]));
   const actualizado = new Date().toISOString();
   const vistos = new Set();
   const guardar = [];
@@ -41,7 +43,8 @@ export async function guardarExpensas(mes, filas) {
     vistos.add(r);
     const cv = Math.round(f.cv);
     guardar.push(r, JSON.stringify({
-      cv, cf: Math.round(f.cf), cu: Math.round(cu), tramite: String(f.tramite || '').slice(0, 120), mes, actualizado
+      cv, cf: Math.round(f.cf), cu: Math.round(cu), tramite: String(f.tramite || '').slice(0, 120),
+      mes: mes || mesPrevio.get(r) || null, actualizado
     }));
     if (cv >= MINIMO_ESTRATEGICO) estrategicos.push(r);
   }
@@ -70,14 +73,49 @@ function pronosticoDe(filas, hoy) {
   };
 }
 
+// Los radicados son consecutivos: el mes de uno que no está en seguimiento (casi todos
+// los conceptos) se estima entre las fechas de los vecinos de su misma serie.
+function estimadorDeMes(proyectos) {
+  const partes = (r) => /^(OA-)?(\d{6})$/.exec(r);
+  const series = {};
+  for (const p of proyectos) {
+    const m = partes(normalizarRadicado(p.radicado));
+    const f = fechaExcel(p.fechaRadicacion);
+    if (!m || !f) continue;
+    const k = `${m[1] || ''}${m[2].slice(0, 2)}`; // serie y año
+    (series[k] = series[k] || []).push([Number(m[2]), Date.parse(f)]);
+  }
+  Object.values(series).forEach(s => s.sort((a, b) => a[0] - b[0]));
+  return (radicado) => {
+    const m = partes(radicado);
+    const s = m && series[`${m[1] || ''}${m[2].slice(0, 2)}`];
+    if (!s) return null;
+    const n = Number(m[2]);
+    const i = s.findIndex(x => x[0] >= n);
+    let t;
+    if (i === -1) t = s[s.length - 1][1];
+    else if (i === 0) t = s[0][1];
+    else {
+      const [[n0, t0], [n1, t1]] = [s[i - 1], s[i]];
+      t = t0 + ((n - n0) / (n1 - n0)) * (t1 - t0);
+    }
+    return new Date(t).toISOString().slice(0, 7);
+  };
+}
+
 // Cruza las expensas con el estado actual de cada proyecto.
 // situacion: porPagar (en Pagos, sin aporte) · pagado (con aporte o expedido)
 //            enTramite (aún no llega a Pagos) · cerrado (desistido o negado) · sinProyecto
 export function cruzarExpensas(expensas, proyectos, config, hoy) {
   const porRadicado = new Map(proyectos.map(p => [normalizarRadicado(p.radicado), p]));
+  const estimarMes = estimadorDeMes(proyectos);
   const filas = expensas.map(e => {
-    const base = { ...e, cu: e.cu || 0, estrategico: e.cv >= MINIMO_ESTRATEGICO };
     const p = porRadicado.get(e.radicado);
+    const mesCierto = (p && (fechaExcel(p.fechaRadicacion) || '').slice(0, 7)) || e.mes;
+    const base = {
+      ...e, cu: e.cu || 0, estrategico: e.cv >= MINIMO_ESTRATEGICO,
+      mes: mesCierto || estimarMes(e.radicado) || 'sinMes', mesEstimado: !mesCierto
+    };
     if (!p) return { ...base, situacion: 'sinProyecto', estado: 'No está en seguimiento', limitePago: null, fechaPago: null, marcado: false };
     const estado = estadoDe(p);
     const fechaPago = fechaExcel(p.fechaAportePagos) || null;
@@ -112,6 +150,6 @@ export function cruzarExpensas(expensas, proyectos, config, hoy) {
     },
     meses: Object.values(meses).sort((a, b) => b.mes.localeCompare(a.mes)),
     // Meses subidos cuando solo se guardaban los estratégicos (sin campo cu)
-    mesesIncompletos: [...new Set(expensas.filter(e => e.cu === undefined).map(e => e.mes))].sort()
+    mesesIncompletos: [...new Set(expensas.filter(e => e.cu === undefined && e.mes).map(e => e.mes))].sort()
   };
 }

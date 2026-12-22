@@ -2,8 +2,6 @@
 // Columnas que usa: numeroradicado, total_cargo_variable, total_cargo_fijo, total_cargo_unico
 // (en pesos) y tramites, que solo viene escrito en la primera fila de cada tipo.
 
-const NOMBRES_MES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
-
 export function interpretarExpensas(filasExcel) {
   const limpio = (c) => String(c ?? '').trim().toLowerCase();
   const iEnc = filasExcel.findIndex(f => f.some(c => limpio(c) === 'numeroradicado'));
@@ -19,32 +17,32 @@ export function interpretarExpensas(filasExcel) {
     return Math.round(n);
   };
   const grupos = new Map();
+  const sinRadicado = []; // filas con valores pero sin número
   let tramite = '';
-  for (const f of filasExcel.slice(iEnc + 1)) {
+  for (const [i, f] of filasExcel.entries()) {
+    if (i <= iEnc) continue;
     if (col.t >= 0 && f[col.t]) tramite = String(f[col.t]).trim();
     const radicado = String(f[col.r] ?? '').trim().toUpperCase().replace(/\s+/g, '');
-    if (!radicado) continue;
     const cobro = { cv: valor(f[col.cv], radicado), cf: valor(f[col.cf], radicado), cu: valor(f[col.cu], radicado), tramite };
+    if (!radicado) {
+      if (cobro.cv + cobro.cf + cobro.cu > 0) sinRadicado.push({ fila: i + 1, ...cobro });
+      continue;
+    }
     grupos.set(radicado, [...(grupos.get(radicado) || []), cobro]);
   }
   if (!grupos.size) throw new Error('El Excel no tiene radicados');
-  return [...grupos].map(([radicado, cobros]) => ({ radicado, cobros }));
+  return { grupos: [...grupos].map(([radicado, cobros]) => ({ radicado, cobros })), sinRadicado };
 }
 
-// Un radicado puede salir en varias filas (p. ej. construcción y movimiento de tierra).
+// Un radicado puede salir en varias filas, una por trámite (p. ej. construcción y piscinas).
+// El sistema repite en cada una el valor total, así que valores idénticos son un solo cobro.
+export const valoresDistintos = ({ cobros: [a, ...resto] }) =>
+  resto.some(b => b.cv !== a.cv || b.cf !== a.cf || b.cu !== a.cu);
+
 // sumar(radicado) dice si son cobros distintos; si no, cuenta una sola vez el mayor.
 export const unificar = (grupos, sumar) => grupos.map(({ radicado, cobros }) => {
   const c = sumar(radicado)
-    ? cobros.reduce((a, b) => ({ cv: a.cv + b.cv, cf: a.cf + b.cf, cu: a.cu + b.cu, tramite: `${a.tramite}, ${b.tramite}` }))
+    ? cobros.reduce((a, b) => ({ cv: a.cv + b.cv, cf: a.cf + b.cf, cu: a.cu + b.cu }))
     : cobros.reduce((a, b) => (b.cv + b.cf + b.cu > a.cv + a.cf + a.cu ? b : a));
-  return { radicado, ...c };
+  return { radicado, cv: c.cv, cf: c.cf, cu: c.cu, tramite: [...new Set(cobros.map(x => x.tramite))].join(', ') };
 });
-
-// Mes sugerido: nombre del mes en el archivo y año según el radicado (26xxxx → 2026)
-export function sugerirMes(nombreArchivo, grupos, hoy = new Date()) {
-  const nombre = String(nombreArchivo || '').toUpperCase();
-  const i = NOMBRES_MES.findIndex(m => nombre.includes(m));
-  const r = grupos.map(g => g.radicado).find(x => /^\d{6}$/.test(x));
-  const anio = r ? 2000 + Number(r.slice(0, 2)) : hoy.getFullYear();
-  return { anio, mes: i >= 0 ? i + 1 : hoy.getMonth() + 1 };
-}

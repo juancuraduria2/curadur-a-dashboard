@@ -439,13 +439,13 @@ const HERRAMIENTAS = [
   },
   {
     name: 'guardar_expensas',
-    description: 'Guarda las expensas del Excel mensual que entrega Juan. Enviar TODAS las filas del mes con el radicado escrito como en la plataforma (p. ej. 260381) y los valores en pesos. Devuelve la lista de radicados estratégicos (CV de 5 millones o más, sin valores) para pasarla a seguimiento. Volver a enviar un radicado reemplaza sus valores. Usar solo cuando Juan entregue el archivo.',
+    description: 'Guarda las expensas del Excel que entrega Juan (de uno o varios meses). Enviar TODAS las filas con el radicado escrito como en la plataforma (p. ej. 260381) y los valores en pesos. Devuelve la lista de radicados estratégicos (CV de 5 millones o más, sin valores) para pasarla a seguimiento. Volver a enviar un radicado reemplaza sus valores. Usar solo cuando Juan entregue el archivo.',
     escribe: true,
     inputSchema: {
       type: 'object',
-      required: ['mes', 'filas'],
+      required: ['filas'],
       properties: {
-        mes: { type: 'string', description: 'Mes del Excel, AAAA-MM' },
+        mes: { type: 'string', description: 'AAAA-MM, solo si todo el Excel es de un mismo mes. Si se omite, el mes sale de la fecha de radicación en seguimiento' },
         filas: {
           type: 'array',
           items: {

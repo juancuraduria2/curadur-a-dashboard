@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Star, Copy, Clock, CheckCircle, FileText, AlertTriangle } from 'lucide-react';
+import CargarExpensas from './CargarExpensas.jsx';
 
 // ============================================
 // PESTAÑA "ESTRATÉGICOS" DE INGRESOS Y FINANZAS
@@ -45,12 +46,14 @@ export default function Estrategicos({ llamarApi, avisar }) {
   if (!datos) return <div className="fin-cargando">Cargando proyectos estratégicos...</div>;
 
   const { filas, pronostico } = datos;
+  const subir = <CargarExpensas llamarApi={llamarApi} avisar={avisar} minimo={datos.minimo} onGuardado={cargar} />;
   if (!filas.length) {
     return (
       <div className="fin-vacio">
         <Star size={40} color="#ccc" />
         <h3>Aún no hay expensas cargadas</h3>
-        <p>Pásale a Claude el Excel con radicado, CV y CF del mes. Aquí aparecerán los proyectos con cargo variable de {pesos(datos.minimo)} o más.</p>
+        <p>Sube el Excel de radicaciones del mes. Aquí aparecerán los proyectos con cargo variable de {pesos(datos.minimo)} o más.</p>
+        {subir}
       </div>
     );
   }
@@ -70,6 +73,7 @@ export default function Estrategicos({ llamarApi, avisar }) {
 
   return (
     <>
+      {subir}
       <div className="fin-kpis">
         <div className="fin-kpi naranja">
           <div className="fin-kpi-label"><Clock size={14} />Por entrar (en pagos)</div>

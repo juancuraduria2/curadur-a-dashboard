@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import { leerExpensas, cruzarExpensas } from './_lib/expensas.js';
+import { leerExpensas, guardarExpensas, cruzarExpensas } from './_lib/expensas.js';
 import { leerProyectos } from './_lib/excel.js';
 import { leerConfig } from './_lib/tramite.js';
 import { hoyBogota } from './_lib/fechas.js';
@@ -14,6 +14,7 @@ import { hoyBogota } from './_lib/fechas.js';
 // GET    /api/finanzas?seccion=expensas → proyectos estratégicos con CV, CF y pronóstico
 // POST   /api/finanzas            → guarda un mes  { mes: 'AAAA-MM', datos: {...} }
 //                                   o la configuración { config: {...} }
+//                                   o las expensas del mes { expensas: { mes, filas } }
 // DELETE /api/finanzas?mes=AAAA-MM → elimina un mes
 
 const USUARIOS_FINANZAS = ['juanmontes', 'luisfernando'];
@@ -218,6 +219,15 @@ export default async (req, res) => {
         const config = sanitizarConfig(body.config);
         await redis(['SET', CLAVE_CONFIG, JSON.stringify(config)]);
         return res.status(200).json({ success: true, config });
+      }
+
+      // Guardar las expensas del Excel mensual (solo quedan las estratégicas)
+      if (body.expensas) {
+        try {
+          return res.status(200).json({ success: true, ...(await guardarExpensas(body.expensas.mes, body.expensas.filas)) });
+        } catch (e) {
+          return res.status(400).json({ success: false, error: e.message });
+        }
       }
 
       // Guardar un mes

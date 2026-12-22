@@ -180,7 +180,7 @@ export default async (req, res) => {
   try {
     // ---------- EXPENSAS POR PROYECTO ----------
     if (req.method === 'GET' && req.query && req.query.seccion === 'expensas') {
-      const [expensas, { proyectos }, config] = await Promise.all([leerExpensas(), leerProyectos(), leerConfig()]);
+      const [expensas, { proyectos }, config] = await Promise.all([leerExpensas(), leerProyectos({ incluirPrivados: true }), leerConfig()]);
       return res.status(200).json({ success: true, ...cruzarExpensas(expensas, proyectos, config, hoyBogota()) });
     }
 

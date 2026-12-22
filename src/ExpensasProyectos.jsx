@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import CargarExpensas from './CargarExpensas.jsx';
-import { Star, Copy, Clock, CheckCircle, FileText, AlertTriangle } from 'lucide-react';
+import InformeCurador, { fechaLarga } from './InformeCurador.jsx';
+import { Star, Copy, Clock, CheckCircle, FileText, AlertTriangle, Printer, X } from 'lucide-react';
 
 // ============================================
 // INGRESOS POR PROYECTO (Ingresos y Finanzas)
@@ -198,7 +199,8 @@ function Grupo({ datos, estrategicos, avisar }) {
   );
 }
 
-export default function ExpensasProyectos({ vista, llamarApi, avisar }) {
+export default function ExpensasProyectos({ vista, llamarApi, avisar, informe }) {
+  const [verInforme, setVerInforme] = useState(false);
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
 
@@ -231,11 +233,37 @@ export default function ExpensasProyectos({ vista, llamarApi, avisar }) {
     );
   }
 
+  const imprimir = () => {
+    if (!informe.imprimir(`Informe de Ingresos por Proyecto - Curaduría Urbana 2 Pereira - ${datos.hoy}`)) {
+      avisar({ texto: 'El navegador bloqueó la ventana. Permite ventanas emergentes para este sitio.', tipo: 'error' });
+    }
+  };
+
   // Con CV pero sin fila en seguimiento: no entran al pronóstico hasta corregir el Excel
   const sinSeguimiento = datos.filas.filter(f => f.situacion === 'sinProyecto' && f.cv > 0);
   return (
     <>
       {subir}
+      {vista === 'panorama' && (
+        <div>
+          <button className="fin-btn fin-btn-oscuro" onClick={() => setVerInforme(true)}><Printer size={16} /> Generar informe para el Curador</button>
+        </div>
+      )}
+      {verInforme && (
+        <div className="fin-overlay" onClick={() => setVerInforme(false)}>
+          <div className="fin-overlay-barra" onClick={(e) => e.stopPropagation()}>
+            <strong style={{ fontSize: 16 }}>Informe para el Curador · {fechaLarga(datos.hoy)}</strong>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <button className="fin-btn fin-btn-primario" onClick={imprimir}><Printer size={16} /> Imprimir / Guardar PDF</button>
+              <button className="fin-btn fin-btn-secundario" onClick={() => setVerInforme(false)}><X size={16} /> Cerrar</button>
+            </div>
+          </div>
+          <div className="fin-overlay-hoja" style={{ overflowX: 'auto' }} onClick={(e) => e.stopPropagation()}>
+            <style>{informe.estilos}</style>
+            <div style={{ minWidth: 640 }}><InformeCurador datos={datos} /></div>
+          </div>
+        </div>
+      )}
       {datos.mesesIncompletos.length > 0 && (
         <div className="fin-aviso info">
           <span>Vuelve a subir el Excel de <strong>{datos.mesesIncompletos.map(nombreMes).join(', ')}</strong>: se cargó cuando la plataforma solo guardaba los estratégicos.</span>

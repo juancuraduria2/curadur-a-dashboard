@@ -1901,7 +1901,7 @@ export default function Finanzas({ token, usuario, proyectos = [], onSesionExpir
       )}
 
       {!cargando && !error && enExpensas && (
-        <ExpensasProyectos vista={pestana} llamarApi={llamarApi} avisar={setToast} />
+        <ExpensasProyectos vista={pestana} informe={{ estilos: STYLES_INFORME, imprimir: imprimirInforme }} llamarApi={llamarApi} avisar={setToast} />
       )}
 
       {/* ---------- VISTA PREVIA DEL INFORME ---------- */}

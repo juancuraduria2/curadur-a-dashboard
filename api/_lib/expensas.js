@@ -125,6 +125,7 @@ export function cruzarExpensas(expensas, proyectos, config, hoy) {
     else if (estado === 'PAGOS') situacion = 'porPagar';
     return {
       ...base, situacion, fechaPago,
+      solicitante: String(p.solicitante || '').replace(/\s+/g, ' ').trim(),
       estado: ETIQUETAS_ESTADO[estado] || estado,
       limitePago: situacion === 'porPagar' ? (limitePagoDe(p, config) || null) : null,
       marcado: String(p.estrategicoExcel || '').trim().toUpperCase().replace('Í', 'I') === 'SI'
